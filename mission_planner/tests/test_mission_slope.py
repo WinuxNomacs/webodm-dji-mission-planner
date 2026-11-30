@@ -15,7 +15,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, SimpleTestCase
 
 from .. import surface
-from ..missions import slope
+from ..missions import slope, wpml
 from ..missions.cameras import M4T_THERMAL, M4T_WIDE
 from ..missions.kmz_import import KmzImportError, read_kmz_route
 from ..missions.planning import PlanError
@@ -25,7 +25,7 @@ from app.models import Project, Task
 from .. import routes
 from app.plugins import disable_plugin, enable_plugin
 from app.tests.classes import BootTestCase
-from .test_mission_kmz_import import edited, element, files, sample
+from .test_mission_kmz_import import edited, element, files, sample, timed_photos
 
 API = "/api/plugins/mission_planner/"
 
@@ -229,6 +229,16 @@ class TestSlopeImport(SimpleTestCase):
         # The editor's corners have 9 decimals, and its heights fewer than the file keeps
         data = export(body(corners=[[round(c[0], 9), round(c[1], 9), c[2]] for c in CORNERS], height=28.5))
         model, s, again = read_kmz_route(data, "luxodm-slope")
+        self.assertEqual(files(export(again)), files(data))
+
+    def test_timed_photos_are_a_time_lapse_square_on_to_the_face_and_import_as_the_same_file(self):
+        b = body(corners=[[round(c[0], 9), round(c[1], 9), c[2]] for c in CORNERS], height=28.5, photo_mode="time")
+        data = export(b)
+        p = slope.plan(mission_planner_api.parse_slope_settings(b))
+        self.assertEqual(timed_photos(data), ("time", [p.interval / 3.5], 1, 0))
+        self.assertIn("<wpml:gimbalPitchRotateAngle>%s<" % wpml.num(p.pitch), files(data)["wpmz/waylines.wpml"].decode())
+        model, settings, again = read_kmz_route(data, "luxodm-slope")
+        self.assertEqual(settings["photo_mode"], "time")
         self.assertEqual(files(export(again)), files(data))
 
     def test_what_the_planner_cannot_fly_is_refused(self):

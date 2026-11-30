@@ -308,6 +308,8 @@
                     <label for="mp-margin" id="mp-margin-label">Margin (m)</label>
                     <input type="number" step="any" class="form-control input-sm" id="mp-margin" name="margin">
                 </div>
+                {% endif %}
+                {% if drone.app != "djifly" %}
                 <div class="form-group">
                     <label for="mp-photo-mode">Photo mode</label>
                     <select class="form-control input-sm" id="mp-photo-mode" name="photo_mode">
@@ -315,7 +317,10 @@
                         <option value="time">Timed interval shot</option>
                     </select>
                     <p class="help-block" id="mp-photo-interval" hidden></p>
+                    {% if route.route_type != "area" %}<p class="help-block">Timed photos here are written as an area route's: no DJI file of this route type with them has been checked.</p>{% endif %}
                 </div>
+                {% endif %}
+                {% if route.route_type == "area" %}
                 <div class="form-group">
                     <button type="button" class="btn btn-default btn-sm" id="mp-start-button"><i class="fa fa-play"></i> <span id="mp-start-text">Set route start point</span></button>
                 </div>

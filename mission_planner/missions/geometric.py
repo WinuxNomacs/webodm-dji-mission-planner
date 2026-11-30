@@ -68,7 +68,7 @@ BATTERY = 40 * 60           # seconds of flying on one battery, with a margin
 
 Settings = namedtuple("Settings", "outline base top height cameras overlap_h overlap_w speed takeoff_security_height "
                                   "rth_height finish_action exit_on_rc_lost takeoff_ref_point transitional_speed author "
-                                  "takeoff_mode avoid_limit_area model roof")
+                                  "takeoff_mode avoid_limit_area model roof photo_mode")
 
 Plan = namedtuple("Plan", "loops waypoints kinds headings dampings legs spacing interval max_speed distance duration "
                           "photos closest profile roof roof_points poses speeds roof_speed roof_photos")
@@ -89,7 +89,7 @@ Plan = namedtuple("Plan", "loops waypoints kinds headings dampings legs spacing 
 def settings(outline, base, top, cameras, height=10.0, overlap_h=80.0, overlap_w=80.0, speed=None,
              takeoff_security_height=20.0, rth_height=100.0, finish_action="goHome", exit_on_rc_lost="goContinue",
              takeoff_ref_point=None, transitional_speed=15.0, author=None, takeoff_mode="safe", avoid_limit_area=False,
-             model="m4t", roof=True):
+             model="m4t", roof=True, photo_mode="distance"):
     """
     The settings of the route, checked.
 
@@ -102,6 +102,7 @@ def settings(outline, base, top, cameras, height=10.0, overlap_h=80.0, overlap_w
     :param roof: whether the roof is mapped too, from `height` meters above the top
     """
     check_choices(model, takeoff_mode, finish_action, exit_on_rc_lost)
+    wpml.check_photo_mode(photo_mode)
     if not isinstance(avoid_limit_area, bool):
         raise ExportError("The geo zone bypassing must be on or off")
     if not isinstance(roof, bool):
@@ -130,7 +131,7 @@ def settings(outline, base, top, cameras, height=10.0, overlap_h=80.0, overlap_w
                     finish_action=finish_action, exit_on_rc_lost=exit_on_rc_lost,
                     takeoff_ref_point=None if takeoff_ref_point is None else tuple(float(v) for v in takeoff_ref_point),
                     transitional_speed=float(transitional_speed), author=author, takeoff_mode=takeoff_mode,
-                    avoid_limit_area=avoid_limit_area, model=model, roof=roof)
+                    avoid_limit_area=avoid_limit_area, model=model, roof=roof, photo_mode=photo_mode)
 
 
 # -- The plan ----------------------------------------------------------------------------------------------------
@@ -434,7 +435,7 @@ def template_kml(p, s, now_ms):
     add(folder, "autoFlightSpeed", speed_of(p, s))
 
     placemark = ET.SubElement(folder, k("Placemark"))
-    for tag, value in (("shootTopFaceEnable", 1 if s.roof else 0), ("shootType", "distance"), ("trajectoryType", "horiz"),
+    for tag, value in (("shootTopFaceEnable", 1 if s.roof else 0), ("shootType", s.photo_mode), ("trajectoryType", "horiz"),
                        ("startPositionType", "top")):
         add(placemark, tag, value)
     overlap = add(placemark, "overlap")
@@ -529,11 +530,17 @@ def waylines_wpml(p, s):
                 simple_action(group, 3, "focus", focusX=0, focusY=0, focusRegionWidth=0, focusRegionHeight=0,
                               isPointFocus=0, isInfiniteFocus=1, payloadPositionIndex=0, isCalibrationFocus=0)
                 simple_action(group, 4, "hover", hoverTime=1)
-            group = action_group(placemark, group_id, i, last, "multipleDistance", p.interval)
-            group_id += 1
-            wpml.gimbal_rotate(group, 0, 0)
-            simple_action(group, 1, "startContinuousShooting", payloadPositionIndex=0, useGlobalPayloadLensIndex=0)
-        if i == last:
+            if s.photo_mode == "time":       # (the roof keeps its Smart Oblique poses)
+                wpml.start_time_lapse(placemark, s, group_id, group_id + 1, i, last, wpml.photo_seconds(p, speed), 0)
+                group_id += 2
+            else:
+                group = action_group(placemark, group_id, i, last, "multipleDistance", p.interval)
+                group_id += 1
+                wpml.gimbal_rotate(group, 0, 0)
+                simple_action(group, 1, "startContinuousShooting", payloadPositionIndex=0, useGlobalPayloadLensIndex=0)
+        if i == last and s.photo_mode == "time":
+            wpml.stop_time_lapse(placemark, s, group_id, last)
+        elif i == last:
             group = action_group(placemark, group_id, last, last, "reachPoint")
             simple_action(group, 0, "stopContinuousShooting", payloadPositionIndex=0)
 

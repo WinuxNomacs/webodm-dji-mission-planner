@@ -155,12 +155,12 @@ def parse_linear_settings(body):
             or any(not isinstance(p, list) or len(p) != 2 or not all(wpml.is_number(v) for v in p)
                    or not (-180 <= p[0] <= 180 and -85 <= p[1] <= 85) for p in line)):
         raise RequestError("line must be a list of at most %d [longitude, latitude]" % linear.MAX_POINTS)
-    for name in ("height_mode", "finish_action", "exit_on_rc_lost", "takeoff_mode", "surface_follow"):
+    for name in ("height_mode", "finish_action", "exit_on_rc_lost", "takeoff_mode", "surface_follow", "photo_mode"):
         if name in body and not isinstance(body[name], str):
             raise RequestError("%s must be text" % name)
     names = ("left_extend", "right_extend", "single_line", "height", "overlap_h", "overlap_w", "speed", "height_mode",
              "takeoff_security_height", "rth_height", "finish_action", "exit_on_rc_lost", "takeoff_ellipsoidal_height",
-             "transitional_speed", "takeoff_mode", "elevation_optimize", "avoid_limit_area", "surface_follow")
+             "transitional_speed", "takeoff_mode", "elevation_optimize", "avoid_limit_area", "surface_follow", "photo_mode")
     return linear.settings(line=line, cameras=cameras, takeoff_ref_point=ref, model=model,
                            **{name: body[name] for name in names if name in body})
 
@@ -173,11 +173,11 @@ def parse_slope_settings(body):
             or any(not isinstance(c, list) or len(c) != 3 or not all(wpml.is_number(v) for v in c)
                    or not (-180 <= c[0] <= 180 and -85 <= c[1] <= 85) for c in corners)):
         raise RequestError("corners must be a list of at most %d [longitude, latitude, height]" % slope.MAX_CORNERS)
-    for name in ("finish_action", "exit_on_rc_lost", "takeoff_mode"):
+    for name in ("finish_action", "exit_on_rc_lost", "takeoff_mode", "photo_mode"):
         if name in body and not isinstance(body[name], str):
             raise RequestError("%s must be text" % name)
     names = ("height", "overlap_h", "overlap_w", "speed", "takeoff_security_height", "rth_height", "finish_action",
-             "exit_on_rc_lost", "transitional_speed", "takeoff_mode", "avoid_limit_area")
+             "exit_on_rc_lost", "transitional_speed", "takeoff_mode", "avoid_limit_area", "photo_mode")
     return slope.settings(corners=corners, cameras=cameras, takeoff_ref_point=ref, model=model,
                           **{name: body[name] for name in names if name in body})
 
@@ -196,14 +196,14 @@ def parse_geometric_settings(body):
     """The geometric route of a request body (missions/geometric.py checks the values)"""
     model, cameras, ref = parse_aircraft(body)
     outline = parse_outline(body)
-    for name in ("finish_action", "exit_on_rc_lost", "takeoff_mode"):
+    for name in ("finish_action", "exit_on_rc_lost", "takeoff_mode", "photo_mode"):
         if name in body and not isinstance(body[name], str):
             raise RequestError("%s must be text" % name)
     for name in ("base", "top"):
         if not wpml.is_number(body.get(name)):
             raise RequestError("%s must be a height in meters" % name)
     names = ("height", "overlap_h", "overlap_w", "speed", "takeoff_security_height", "rth_height", "finish_action",
-             "exit_on_rc_lost", "transitional_speed", "takeoff_mode", "avoid_limit_area", "roof")
+             "exit_on_rc_lost", "transitional_speed", "takeoff_mode", "avoid_limit_area", "roof", "photo_mode")
     return geometric.settings(outline=outline, base=body["base"], top=body["top"], cameras=cameras, takeoff_ref_point=ref,
                               model=model, **{name: body[name] for name in names if name in body})
 
@@ -314,6 +314,7 @@ def linear_summary(plan, s):
     return {
         "lines": len(plan.lines), "waypoints": len(plan.waypoints), "photos": plan.photos, "spacing": plan.spacing,
         "interval": plan.interval, "max_speed": plan.max_speed, "speed": speed, "distance": plan.distance,
+        "photo_mode": s.photo_mode, "photo_seconds": wpml.photo_seconds(plan, speed),
         "duration": plan.duration, "height": s.height, "bend_pass": plan.bend is not None,
         "gsd": {c.key: ground_sample_distance(c, s.height) for c in s.cameras},
         "gsd_per_m": {c.key: ground_sample_distance(c, 1.0) for c in CAMERAS_BY_MODEL[s.model].values()},
@@ -344,6 +345,7 @@ def slope_summary(plan, s):
     return {
         "lines": len(plan.lines), "waypoints": len(plan.waypoints), "photos": plan.photos, "spacing": plan.spacing,
         "interval": plan.interval, "max_speed": plan.max_speed, "speed": speed, "distance": plan.distance,
+        "photo_mode": s.photo_mode, "photo_seconds": wpml.photo_seconds(plan, speed),
         "duration": plan.duration, "height": s.height, "slope": plan.slope, "heading": plan.heading,
         "pitch": plan.pitch, "profile": plan.profile, "undulation": slope.geoid_undulation(lon, lat),
         "gsd": {c.key: ground_sample_distance(c, s.height) for c in s.cameras},
@@ -372,6 +374,7 @@ def geometric_summary(plan, s):
     return {
         "loops": len(plan.loops), "waypoints": len(plan.waypoints), "photos": plan.photos, "spacing": plan.spacing,
         "interval": plan.interval, "max_speed": plan.max_speed, "speed": speed, "distance": plan.distance,
+        "photo_mode": s.photo_mode, "photo_seconds": wpml.photo_seconds(plan, speed),
         "duration": plan.duration, "height": s.height, "base": s.base, "top": s.top, "closest": plan.closest,
         "profile": plan.profile, "undulation": slope.geoid_undulation(lon, lat), "roof": s.roof,
         "roof_lines": len(plan.roof), "roof_photos": plan.roof_photos, "roof_spacing": geometric.roof_spacing_of(s),

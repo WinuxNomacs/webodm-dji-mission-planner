@@ -86,7 +86,9 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
     "Timed interval shot"). The seconds are worked out, as in FlightHub 2, from the photo spacing and the speed, and
     shown under Photo mode; they cannot be typed. A timed mission shoots a time lapse over each pass, as FlightHub 2
     and Pilot 2 write it. Oblique passes keep the planner's own spacing for the tilted view, where FlightHub 2 times
-    them as straight-down ones.
+    them as straight-down ones. Linear, slope and geometric routes (round the walls; the roof keeps Smart Oblique)
+    offer timed photos too, written as an area's: no DJI file of those route types with them has been checked. DJI Fly
+    missions take their photos at points and have no photo mode.
   - **Linear**: a corridor along a line.
   - **Waypoint**: points clicked on the map (with "Add points"), the aircraft or camera turned toward a point of interest if wanted.
   - **Slope**: a steep face (an embankment, a dam, a quarry wall) mapped square-on in level lines.

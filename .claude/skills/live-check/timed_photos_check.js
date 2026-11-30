@@ -5,8 +5,9 @@
 // the KMZ (shootType, the time lapse), switches to photos by distance (the note hides) and back, turns the wide camera
 // off (thermal alone) and downloads again. Then imports FlightHub's m4t-timed-oblique-ir.kmz (thermal alone, timed,
 // ALT with its Terrain Altitude Relative to Takeoff Point) as "Live check timed ALT": reads the height and "Ground
-// relative to the takeoff point", and downloads it (the heights flown). Screenshots in <out folder>. Nothing is
-// saved; deletes both routes.
+// relative to the takeoff point", and downloads it (the heights flown). Last, Pilot 2's m4t-test-linear-zigzag.kmz
+// as "Live check timed linear": switched to timed photos, its note, summary and download. Screenshots in <out folder>.
+// Nothing is saved; deletes the routes.
 const path = require('path');
 const fs = require('fs');
 const repo = path.join(__dirname, '../../..');
@@ -16,6 +17,7 @@ const port = process.argv[2] || '8009', out = process.argv[3];
 const base = 'http://localhost:' + port, SLUG = 'mission_planner';
 const KMZ = path.join(repo, 'mission_planner/tests/fixtures/dji-kmz/m4t-timed-area-dsm.kmz');
 const ALT_KMZ = path.join(repo, 'mission_planner/tests/fixtures/dji-kmz/m4t-timed-oblique-ir.kmz');
+const LINEAR_KMZ = path.join(repo, 'mission_planner/tests/fixtures/dji-kmz/m4t-test-linear-zigzag.kmz');
 const entry = (file, name) => execFileSync('unzip', ['-p', file, name]).toString();
 const tags = (text, tag) => [...text.matchAll(new RegExp('<wpml:' + tag + '>([^<]*)<', 'g'))].map(m => m[1]);
 
@@ -106,6 +108,16 @@ const tags = (text, tag) => [...text.matchAll(new RegExp('<wpml:' + tag + '>([^<
     await page.locator('#mp-ground-offset-row').scrollIntoViewIfNeeded();
     await page.locator('#mp-ground-offset-row').locator('xpath=..').screenshot({path: path.join(out, 'alt-ground-offset.png')});
     await download('alt.kmz');
+
+    const linearId = await importKmz(LINEAR_KMZ, 'Live check timed linear.kmz');
+    await page.goto(base + '/plugins/' + SLUG + '/route/' + linearId);
+    await page.waitForSelector('#mp-download:not([disabled])', {timeout: 90000});
+    await page.evaluate(() => document.querySelectorAll('details.mp-more').forEach(d => { d.open = true; }));
+    console.log('linear: photo mode', await page.inputValue('#mp-photo-mode'), '| note', await note(), '| summary', await photoRow());
+    await replanned(() => page.selectOption('#mp-photo-mode', 'time'));
+    console.log('linear timed: note', await note(), '| summary', await photoRow(), '| errors', await page.textContent('#mp-errors'));
+    await page.locator('#mp-photo-mode').locator('xpath=ancestor::div[contains(@class,"form-group")]').screenshot({path: path.join(out, 'linear-timed.png')});
+    await download('linear.kmz');
   } finally {
     for (const id of created) console.log('delete', id, (await api('DELETE', 'routes/' + id)).status);
     const after = (await api('GET', 'routes')).data.map(r => r.id);

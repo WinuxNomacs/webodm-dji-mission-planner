@@ -131,8 +131,9 @@ and read the page's console messages. A KMZ is uploaded with `setInputFiles` on 
   waypoint editor; screenshots. Deletes its routes and leaves Relief off. `perf_3d_check.js` with `MP_RELIEF=1` times it.
 - Timed photos and the thermal camera alone (Phase 27): `timed_photos_check.js` (beside this file; how to run it in
   its first lines): imports FlightHub's `m4t-timed-area-dsm.kmz` (no OpenTopography call), reads Photo mode, the
-  seconds under it and the summary, downloads the KMZ by time, by distance and with the thermal camera alone, and
-  screenshots Advanced settings. Saves nothing; deletes its route.
+  seconds under it and the summary, downloads the KMZ by time, by distance and with the thermal camera alone; imports
+  FlightHub's `m4t-timed-oblique-ir.kmz` (ALT with its ground 8.8 m over the takeoff point) and reads the ground offset;
+  makes Pilot 2's linear zigzag timed. Screenshots Advanced settings. Saves nothing; deletes its routes.
 - The browser console has no new errors, nor `dev/webodm.sh logs webapp`.
 
 ## Before

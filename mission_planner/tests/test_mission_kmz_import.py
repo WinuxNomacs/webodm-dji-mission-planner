@@ -292,6 +292,15 @@ def passes(data):
     return result
 
 
+def timed_photos(data):
+    """(shootType, the seconds of each time lapse, how many stop, how many continuous shooting actions) of a mission"""
+    f = files(data)
+    template, waylines = f["wpmz/template.kml"].decode(), f["wpmz/waylines.wpml"].decode()
+    return (re.search(r"<wpml:shootType>([^<]+)<", template).group(1),
+            [float(v) for v in re.findall(r"<wpml:minShootInterval>([^<]+)<", waylines)],
+            waylines.count(">stopTimeLapse<"), waylines.count("ContinuousShooting<"))
+
+
 def without_interval(groups):
     return [(t, p, [(f, {k: v for k, v in params.items() if k != "minShootInterval"}) for f, params in actions])
             for t, p, actions in groups]

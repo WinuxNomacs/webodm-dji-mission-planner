@@ -347,6 +347,8 @@ def build(kind, plan, s, now_ms, name, tif=None, speed=None, terrain_name=None):
 
     :param speed: m/s, the route's flight speed (the plan's when the settings leave it automatic)
     """
+    if getattr(s, "photo_mode", "distance") == "time":
+        raise ExportError("DJI Fly takes the photos at the points of the route: choose photos every so many meters")
     check(kind, s)
     speed = round(float(speed if speed is not None else s.speed or 5.0), 2)
     drone = DRONES[s.model]

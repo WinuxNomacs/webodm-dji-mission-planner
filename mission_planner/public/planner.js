@@ -102,7 +102,7 @@
         showPhotoInterval(result.summary);
     }
 
-    // The area editor's seconds between photos, beside its Photo mode (Advanced settings)
+    // The seconds between photos, beside the editor's Photo mode (Advanced settings)
     function showPhotoInterval(summary) {
         var note = document.getElementById("mp-photo-interval");
         if (!note) return;

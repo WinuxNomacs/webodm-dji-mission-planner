@@ -716,11 +716,14 @@ describe("linear routes", () => {
         const r = Core.parseLinearForm(Core.LINEAR_DEFAULTS);
         expect(r.ok).toBe(true);
         expect(r.values).toMatchObject({left_extend: 50, right_extend: 50, single_line: false, height: 50, name: "luxodm-linear"});
-        ["direction", "margin", "photo_mode", "collection_mode", "gimbal_pitch"].forEach(k => expect(r.values).not.toHaveProperty(k));
+        ["direction", "margin", "collection_mode", "gimbal_pitch", "ground_offset"].forEach(k => expect(r.values).not.toHaveProperty(k));
+        expect(r.values.photo_mode).toBe("distance");
     });
 
-    it("ignores an oblique collection or a timed photo mode left in the form", () => {
-        expect(Core.parseLinearForm(linearForm({collection_mode: "oblique", photo_mode: "time", altitude_mode: "agl"})).ok).toBe(true);
+    it("ignores an oblique collection left in the form, and keeps a timed photo mode", () => {
+        const r = Core.parseLinearForm(linearForm({collection_mode: "oblique", photo_mode: "time", altitude_mode: "agl"}));
+        expect(r.ok).toBe(true);
+        expect(r.values.photo_mode).toBe("time");
     });
 
     it("needs widths of 0 or more that add up to a strip", () => {
@@ -1012,8 +1015,9 @@ describe("slope routes", () => {
         const r = Core.parseSlopeForm(slopeForm({altitude_mode: "face"}));
         expect(r.ok).toBe(true);
         expect(r.values).toMatchObject({height: 30, overlap_w: 80, cameras: ["visable", "ir"]});
-        ["direction", "margin", "photo_mode", "collection_mode", "height_mode", "elevation_optimize", "surface_follow"]
+        ["direction", "margin", "collection_mode", "height_mode", "elevation_optimize", "surface_follow", "ground_offset"]
             .forEach(k => expect(r.values[k]).toBeUndefined());
+        expect(Core.parseSlopeForm(slopeForm({photo_mode: "time"})).values.photo_mode).toBe("time");      // as an area's
         expect(Core.parseSlopeForm(slopeForm({height: "1"})).errors.height).toBe("The distance from the face must be between 2 and 500 m");
         expect(Core.parseSlopeForm(slopeForm({takeoff_altitude: "x"})).errors.takeoff_altitude).toBe("The ground height at the takeoff point must be a number of meters");
     });

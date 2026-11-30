@@ -89,6 +89,11 @@ class TestTheFile(SimpleTestCase):
         self.assertEqual(set(values(waylines, "executeHeight")), {"40"})
         self.assertEqual(values(waylines, "finishAction"), ["goHome"])
 
+    def test_timed_photos_are_refused_as_dji_fly_takes_them_at_points(self):
+        plan, s = area(photo_mode="time")
+        with self.assertRaisesRegex(wpml.ExportError, "photos at the points"):
+            djifly.build("area", plan, s, NOW, "Field")
+
     def test_an_areas_ground_over_the_takeoff_point_raises_its_points(self):
         plan, s = area(ground_offset=8.5)
         [(name, data)] = djifly.build("area", plan, s, NOW, "Field")
