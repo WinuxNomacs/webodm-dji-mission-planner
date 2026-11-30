@@ -28,7 +28,7 @@ import math
 import zipfile
 from xml.etree import ElementTree as ET
 
-from . import geoid, terrain, waypoints
+from . import geoid, terrain, waypoints, wpml
 from .drones import DRONES
 from .wpml import GEOD, ExportError
 
@@ -106,7 +106,7 @@ def _relative_survey(points, s, kind, tif, terrain_name=None):
     the highest ground along its legs from the lowest ground near the takeoff point (terrain.flown_ground_heights,
     terrain.lowest_ground_near: the highest within 50 m there could be a tree, which would fly the route lower)"""
     if s.height_mode != "realTimeFollowSurface":
-        return [s.height] * len(points)         # ALT, and ASL: one altitude, the takeoff point's ground plus the height
+        return [wpml.flown_height(s)] * len(points)     # ALT (with its ground offset), and ASL: one altitude
     if tif is None:
         raise ExportError("Fetch the terrain under the route first")
     at = [p for p, _ in points]

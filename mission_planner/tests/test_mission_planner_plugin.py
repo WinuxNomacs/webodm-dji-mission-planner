@@ -39,7 +39,8 @@ GEOMETRIC_ONLY_IDS = ("mp-base", "mp-top", "mp-block-heights", "mp-block-status"
 HEIGHT_MODE_IDS = ("mp-terrain-row", "mp-surface-follow", "mp-surface-follow-row", "mp-dsm-row", "mp-terrain-source", "mp-fetch-terrain",
                    "mp-terrain-status", "mp-elevation")
 LINEAR_ONLY_IDS = ("mp-left-extend", "mp-left-extend-label", "mp-right-extend", "mp-right-extend-label", "mp-single-line")
-AREA_ONLY_IDS = ("mp-direction", "mp-direction-slider", "mp-margin", "mp-margin-label", "mp-photo-mode", "mp-photo-interval",
+AREA_ONLY_IDS = ("mp-direction", "mp-direction-slider", "mp-margin", "mp-margin-label", "mp-photo-mode", "mp-photo-interval", "mp-ground-offset",
+                 "mp-ground-offset-row", "mp-ground-offset-label",
                  "mp-collection-mode", "mp-oblique-fields", "mp-start-button", "mp-start-text", "mp-longest",
                  "mp-gimbal-pitch", "mp-inclined-overlap-h", "mp-inclined-overlap-w", "mp-inclined-speed",
                  "mp-inclined-speed-label", "mp-inclined-speed-toggle")

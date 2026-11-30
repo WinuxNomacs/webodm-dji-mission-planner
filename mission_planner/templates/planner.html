@@ -216,6 +216,13 @@
                     <label for="mp-height" id="mp-height-label">Height above the ground (m)</label>
                     <input type="number" step="any" class="form-control input-sm" id="mp-height" name="height">
                 </div>
+                {% if route.route_type == "area" %}
+                <div class="form-group" id="mp-ground-offset-row" hidden>
+                    <label for="mp-ground-offset" id="mp-ground-offset-label">Ground relative to the takeoff point (m)</label>
+                    <input type="number" step="any" class="form-control input-sm" id="mp-ground-offset" name="ground_offset" placeholder="0: level with it">
+                    <p class="help-block">How far the area's ground is above the takeoff point (negative: below), as FlightHub 2's Terrain Altitude Relative to Takeoff Point. The photos are planned for the height above that ground; the aircraft flies that much higher above the takeoff point.</p>
+                </div>
+                {% endif %}
                 <div id="mp-terrain-row">
                     <input type="hidden" id="mp-surface-follow" name="surface_follow" value="realtime">
                     <div class="mp-segmented" id="mp-surface-follow-row">

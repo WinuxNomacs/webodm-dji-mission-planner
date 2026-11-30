@@ -92,7 +92,10 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
   - **Slope**: a steep face (an embankment, a dam, a quarry wall) mapped square-on in level lines.
   - **Geometric**: a building or other block mapped all round in level loops, its roof too.
 - **Heights:** above the takeoff point, above sea level, or above the ground (the aircraft follows the terrain,
-  embedded in the mission as Pilot 2's own exports do). Above sea level (ASL) needs the ground height at the takeoff
+  embedded in the mission as Pilot 2's own exports do). Above the takeoff point (ALT), an area route can say how far
+  its ground is above or below the takeoff point ("Ground relative to the takeoff point", FlightHub 2's Terrain
+  Altitude Relative to Takeoff Point): the photos are planned for the height above that ground, and the aircraft flies
+  that much higher (or lower) above the takeoff point. Pilot 2 and FlightHub 2 missions that set it import with it. Above sea level (ASL) needs the ground height at the takeoff
   point: picking ASL, or setting the takeoff point in ASL, fetches it from OpenTopography (one call), and a red hint
   under the takeoff point and the ASL button says what is missing or why the fetch failed. Slope and geometric routes
   can take their heights from the DSM of a task processed in WebODM.

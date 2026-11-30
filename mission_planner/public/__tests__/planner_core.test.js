@@ -115,6 +115,16 @@ describe("parseForm", () => {
         expect(Core.parseForm(form({photo_mode: "burst"})).errors.photo_mode).toContain("meters or seconds");
     });
 
+    it("takes the area's ground over the takeoff point in ALT only, blank as level", () => {
+        expect(Core.parseForm(form({altitude_mode: "alt", ground_offset: "8.8"})).values.ground_offset).toBe(8.8);
+        expect(Core.parseForm(form({altitude_mode: "alt", ground_offset: ""})).values.ground_offset).toBe(0);
+        expect(Core.parseForm(form({altitude_mode: "alt", ground_offset: "-600"})).errors.ground_offset).toContain("between -500 and 500");
+        expect(Core.parseForm(form({altitude_mode: "agl", ground_offset: "8.8"})).values).not.toHaveProperty("ground_offset");
+        const area = [[-85.02, 42.1], [-85.019, 42.1], [-85.019, 42.101]];
+        expect(Core.requestBody(area, form({altitude_mode: "alt", ground_offset: "8.8"}), null).ground_offset).toBe(8.8);
+        expect(Core.requestBody(area, form({altitude_mode: "agl", ground_offset: "8.8"}), null)).not.toHaveProperty("ground_offset");
+    });
+
     it("accepts the thermal camera alone", () => {
         expect(Core.parseForm(form({lens_visible: "false", lens_ir: "true"})).values.cameras).toEqual(["ir"]);
     });

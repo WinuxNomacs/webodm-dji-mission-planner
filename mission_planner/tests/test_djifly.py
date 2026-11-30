@@ -89,6 +89,11 @@ class TestTheFile(SimpleTestCase):
         self.assertEqual(set(values(waylines, "executeHeight")), {"40"})
         self.assertEqual(values(waylines, "finishAction"), ["goHome"])
 
+    def test_an_areas_ground_over_the_takeoff_point_raises_its_points(self):
+        plan, s = area(ground_offset=8.5)
+        [(name, data)] = djifly.build("area", plan, s, NOW, "Field")
+        self.assertEqual(set(values(files(data)["wpmz/waylines.wpml"], "executeHeight")), {"48.5"})
+
     def test_the_photos_are_spaced_as_the_plan_s_interval(self):
         plan, s = area()
         points = djifly.route_points("area", plan, s)

@@ -3,8 +3,10 @@
 // Imports FlightHub's m4t-timed-area-dsm.kmz (its DSM becomes the terrain: no OpenTopography call) as "Live check
 // timed", reads Photo mode, the seconds beside it (Advanced settings) and the summary's "A photo every", downloads
 // the KMZ (shootType, the time lapse), switches to photos by distance (the note hides) and back, turns the wide camera
-// off (thermal alone) and downloads again. Screenshots the Advanced settings in <out folder>. Nothing is saved;
-// deletes the route.
+// off (thermal alone) and downloads again. Then imports FlightHub's m4t-timed-oblique-ir.kmz (thermal alone, timed,
+// ALT with its Terrain Altitude Relative to Takeoff Point) as "Live check timed ALT": reads the height and "Ground
+// relative to the takeoff point", and downloads it (the heights flown). Screenshots in <out folder>. Nothing is
+// saved; deletes both routes.
 const path = require('path');
 const fs = require('fs');
 const repo = path.join(__dirname, '../../..');
@@ -13,6 +15,7 @@ const {execFileSync} = require('child_process');
 const port = process.argv[2] || '8009', out = process.argv[3];
 const base = 'http://localhost:' + port, SLUG = 'mission_planner';
 const KMZ = path.join(repo, 'mission_planner/tests/fixtures/dji-kmz/m4t-timed-area-dsm.kmz');
+const ALT_KMZ = path.join(repo, 'mission_planner/tests/fixtures/dji-kmz/m4t-timed-oblique-ir.kmz');
 const entry = (file, name) => execFileSync('unzip', ['-p', file, name]).toString();
 const tags = (text, tag) => [...text.matchAll(new RegExp('<wpml:' + tag + '>([^<]*)<', 'g'))].map(m => m[1]);
 
@@ -51,24 +54,29 @@ const tags = (text, tag) => [...text.matchAll(new RegExp('<wpml:' + tag + '>([^<
     const file = path.join(out, name);
     await dl.saveAs(file);
     const t = entry(file, 'wpmz/template.kml'), w = entry(file, 'wpmz/waylines.wpml');
-    console.log(name + ': shootType', tags(t, 'shootType'), 'imageFormat', tags(t, 'imageFormat'), 'payloadSub', tags(t, 'payloadSubEnumValue'),
+    console.log(name + ': shootType', tags(t, 'shootType'), 'height', tags(t, 'height'), 'executeHeight', [...new Set(tags(w, 'executeHeight'))], 'imageFormat', tags(t, 'imageFormat'), 'payloadSub', tags(t, 'payloadSubEnumValue'),
                 '| startTimeLapse', (w.match(/startTimeLapse/g) || []).length, 'minShootInterval', tags(w, 'minShootInterval'),
                 'triggers', [...new Set(tags(w, 'actionTriggerType'))]);
     fs.unlinkSync(file);
   };
   const before = (await api('GET', 'routes')).data.map(r => r.id);
   console.log('routes before', before);
-  let id;
-  try {
-    const up = await page.evaluate(async ([b64, SLUG]) => {
+  const created = [];
+  const importKmz = async (file, name) => {
+    const up = await page.evaluate(async ([b64, SLUG, name]) => {
       const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1];
       const form = new FormData();
-      form.append('file', new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))]), 'Live check timed.kmz');
+      form.append('file', new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))]), name);
       const res = await fetch('/api/plugins/' + SLUG + '/routes/import', {method: 'POST', headers: {'X-CSRFToken': csrf}, body: form});
       return {status: res.status, data: await res.json()};
-    }, [fs.readFileSync(KMZ).toString('base64'), SLUG]);
-    console.log('import', up.status, up.data.error || '');
-    id = up.data.id || (up.data.route && up.data.route.id);
+    }, [fs.readFileSync(file).toString('base64'), SLUG, name]);
+    console.log('import', name, up.status, up.data.error || '');
+    const id = up.data.id || (up.data.route && up.data.route.id);
+    if (id) created.push(id);
+    return id;
+  };
+  try {
+    const id = await importKmz(KMZ, 'Live check timed.kmz');
     await page.goto(base + '/plugins/' + SLUG + '/route/' + id);
     await page.waitForSelector('#mp-download:not([disabled])', {timeout: 90000});
     await page.evaluate(() => document.querySelectorAll('details.mp-more').forEach(d => { d.open = true; }));
@@ -87,8 +95,19 @@ const tags = (text, tag) => [...text.matchAll(new RegExp('<wpml:' + tag + '>([^<
                 '| note', await note(), '| summary', await photoRow(), '| errors', await page.textContent('#mp-errors'));
     await page.locator('#mp-photo-mode').locator('xpath=ancestor::div[contains(@class,"form-group")]').screenshot({path: path.join(out, 'timed-thermal.png')});
     await download('thermal.kmz');
+
+    const altId = await importKmz(ALT_KMZ, 'Live check timed ALT.kmz');
+    await page.goto(base + '/plugins/' + SLUG + '/route/' + altId);
+    await page.waitForSelector('#mp-download:not([disabled])', {timeout: 90000});
+    console.log('ALT: mode', await page.inputValue('#mp-altitude-mode'), 'height', await page.inputValue('#mp-height'),
+                'ground offset', await page.inputValue('#mp-ground-offset'), 'row shown', await page.isVisible('#mp-ground-offset-row'),
+                'label', await page.textContent('#mp-ground-offset-label'), '| wide', await page.isChecked('#mp-lens-visible'),
+                'ir', await page.isChecked('#mp-lens-ir'), '| photo mode', await page.inputValue('#mp-photo-mode'));
+    await page.locator('#mp-ground-offset-row').scrollIntoViewIfNeeded();
+    await page.locator('#mp-ground-offset-row').locator('xpath=..').screenshot({path: path.join(out, 'alt-ground-offset.png')});
+    await download('alt.kmz');
   } finally {
-    if (id) console.log('delete', id, (await api('DELETE', 'routes/' + id)).status);
+    for (const id of created) console.log('delete', id, (await api('DELETE', 'routes/' + id)).status);
     const after = (await api('GET', 'routes')).data.map(r => r.id);
     console.log('routes after', after, JSON.stringify(after) === JSON.stringify(before) ? '(as before)' : '(DIFFERENT)');
     console.log('page errors', errors);

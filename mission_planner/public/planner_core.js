@@ -7,6 +7,9 @@
         // untouched form should cruise at a cautious, predictable speed, not "as fast as the photos allow".
         speed: "1.79", altitude_mode: "agl", takeoff_mode: "safe", takeoff_security_height: "20", rth_height: "100", transitional_speed: "15",
         elevation_optimize: "true", avoid_limit_area: "false", photo_mode: "distance", takeoff_altitude: "",
+        // ALT only: how far the area's ground is above the takeoff point (FlightHub's Terrain Altitude Relative to Takeoff
+        // Point); blank is 0. The photos are planned for the height above that ground, flown that much higher.
+        ground_offset: "",
         finish_action: "goHome", exit_on_rc_lost: "goContinue",
         // Oblique also flies 4 tilted passes (see app/missions/wpml.py's OBLIQUE_HEADINGS); with AGL it follows the
         // route's terrain, embedded in the mission (see app/missions/terrain.py). inclined_overlap_h/w and inclined_speed default empty: empty mirrors the ortho
@@ -45,6 +48,7 @@
     // A photo every so many meters, or every so many seconds (the seconds the spacing takes at the speed: worked out
     // by the server, as FlightHub does, never typed)
     var PHOTO_MODES = ["distance", "time"];
+    var MAX_GROUND_OFFSET = 500;     // m (wpml.MAX_GROUND_OFFSET)
     var FINISH_ACTIONS = ["goHome", "noAction", "autoLand", "gotoFirstWaypoint"];
     var RC_LOST = ["goContinue", "executeLostAction"];
 
@@ -88,6 +92,11 @@
 
         if (!ALTITUDE_MODES[f.altitude_mode]) errors.altitude_mode = "Choose how the height is kept"; else { values.altitude_mode = f.altitude_mode; values.height_mode = ALTITUDE_MODES[f.altitude_mode]; }
         if (TAKEOFF_MODES.indexOf(f.takeoff_mode) === -1) errors.takeoff_mode = "Choose safe takeoff or direct ascent"; else values.takeoff_mode = f.takeoff_mode;
+        if (values.altitude_mode === "alt") {
+            var offset = String(f.ground_offset === undefined ? "" : f.ground_offset).trim() === "" ? 0 : toNumber(f.ground_offset);
+            if (isNaN(offset) || Math.abs(offset) > MAX_GROUND_OFFSET) errors.ground_offset = "The ground relative to the takeoff point must be between -" + MAX_GROUND_OFFSET + " and " + MAX_GROUND_OFFSET + " m (or empty: level with it)";
+            else values.ground_offset = offset;
+        }
         if (PHOTO_MODES.indexOf(f.photo_mode) === -1) errors.photo_mode = "Choose photos every so many meters or seconds"; else values.photo_mode = f.photo_mode;
         values.elevation_optimize = toBool(f.elevation_optimize);
         values.avoid_limit_area = toBool(f.avoid_limit_area);
@@ -170,6 +179,8 @@
         // Only meaningful (and only valid server-side) for altitude_mode "asl" - see the "fetch from elevation
         // data" action in planner.js, which is the only thing that ever sets takeoff_ellipsoidal_height.
         if (v.altitude_mode === "asl") body.takeoff_ellipsoidal_height = v.takeoff_ellipsoidal_height;
+        // Only valid server-side above the takeoff point (ALT)
+        if (v.altitude_mode === "alt") body.ground_offset = v.ground_offset;
         // The oblique-only settings are only sent (and only valid server-side) for collection_mode "oblique"
         if (v.collection_mode === "oblique") {
             body.gimbal_pitch = v.gimbal_pitch;
@@ -964,9 +975,9 @@
     // Checks the form of a linear route, as parseForm does for an area. With a single line, the height is the one
     // that covers the strip (values.height), not the one typed.
     function parseLinearForm(form, model) {
-        var f = Object.assign({}, LINEAR_DEFAULTS, form, {direction: "0", margin: "0", photo_mode: "distance", collection_mode: "ortho"});
+        var f = Object.assign({}, LINEAR_DEFAULTS, form, {direction: "0", margin: "0", photo_mode: "distance", collection_mode: "ortho", ground_offset: ""});
         var parsed = parseForm(f), errors = parsed.errors, values = parsed.values;
-        delete values.direction; delete values.margin; delete values.photo_mode; delete values.collection_mode;
+        delete values.direction; delete values.margin; delete values.photo_mode; delete values.collection_mode; delete values.ground_offset;
         delete values.gimbal_pitch; delete values.inclined_overlap_h; delete values.inclined_overlap_w; delete values.inclined_speed;
 
         ["left_extend", "right_extend"].forEach(function (k) {

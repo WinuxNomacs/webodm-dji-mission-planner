@@ -45,7 +45,7 @@ DEFAULTS = {
     "finish_action": "goHome", "exit_on_rc_lost": "goContinue", "takeoff_ref_point": None,
     "takeoff_ellipsoidal_height": None, "cameras": ["visable", "ir"],
     "transitional_speed": 15.0, "takeoff_mode": "safe", "elevation_optimize": True, "avoid_limit_area": False,
-    "photo_mode": "distance", "route_start": None,
+    "photo_mode": "distance", "route_start": None, "ground_offset": 0.0,
     "collection_mode": "ortho", "gimbal_pitch": None, "inclined_overlap_h": None, "inclined_overlap_w": None, "inclined_speed": None,
 }
 
@@ -238,7 +238,7 @@ def parse_settings(body):
         inclined_overlap_h=number(body, "inclined_overlap_h", allow_none=True),
         inclined_overlap_w=number(body, "inclined_overlap_w", allow_none=True),
         inclined_speed=number(body, "inclined_speed", allow_none=True), model=model,
-        surface_follow=body.get("surface_follow"))
+        surface_follow=body.get("surface_follow"), ground_offset=number(body, "ground_offset"))
 
 
 def summary(plan, s):

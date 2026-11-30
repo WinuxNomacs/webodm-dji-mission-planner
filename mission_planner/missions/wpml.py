@@ -60,6 +60,7 @@ PHOTO_MODES = ("distance", "time")
 GIMBAL_TIMING = 2
 
 MAX_SPEED = 15.0      # m/s, the mission's global transitional speed in Pilot 2's exports
+MAX_GROUND_OFFSET = 500.0     # m, the area's ground above or below the takeoff point (ALT)
 
 GEOD = Geod(ellps="WGS84")
 
@@ -68,7 +69,7 @@ Settings = namedtuple("Settings", "polygon direction height cameras overlap_h ov
                                   "takeoff_ellipsoidal_height transitional_speed author takeoff_mode elevation_optimize "
                                   "avoid_limit_area photo_mode route_start model "
                                   "collection_mode gimbal_pitch inclined_overlap_h inclined_overlap_w inclined_speed "
-                                  "surface_follow")
+                                  "surface_follow ground_offset")
 
 
 def settings(polygon, direction, height, cameras, overlap_h, overlap_w, margin=0.0, speed=None,
@@ -77,7 +78,7 @@ def settings(polygon, direction, height, cameras, overlap_h, overlap_w, margin=0
              takeoff_ellipsoidal_height=None, transitional_speed=15.0,
              author=None, takeoff_mode="safe", elevation_optimize=True, avoid_limit_area=False, photo_mode="distance",
              route_start=None, collection_mode="ortho", gimbal_pitch=None, inclined_overlap_h=None,
-             inclined_overlap_w=None, inclined_speed=None, model="m4t", surface_follow=None):
+             inclined_overlap_w=None, inclined_speed=None, model="m4t", surface_follow=None, ground_offset=0.0):
     """
     The settings of the mission, checked.
 
@@ -112,6 +113,9 @@ def settings(polygon, direction, height, cameras, overlap_h, overlap_w, margin=0
     :param surface_follow: in AGL, "realtime" (the aircraft follows the ground it sees) or "dsm" (heights over an
         embedded DSM: build_kmz needs the terrain). Oblique AGL is always "dsm"; other height modes ignore it.
         None: "realtime" where the model has it (drones.json realtime_follow), else "dsm".
+    :param ground_offset: in ALT (relativeToStartPoint), meters the area's ground is above the takeoff point (below
+        when negative): the photos are planned for `height` above that ground and flown `height + ground_offset` above
+        the takeoff point (FlightHub 2's "Terrain Altitude Relative to Takeoff Point"). 0 in the other height modes.
     """
     check_choices(model, takeoff_mode, finish_action, exit_on_rc_lost)
     if not known(photo_mode, PHOTO_MODES):
@@ -129,6 +133,11 @@ def settings(polygon, direction, height, cameras, overlap_h, overlap_w, margin=0
     elif takeoff_ellipsoidal_height is not None:
         raise ExportError("The ellipsoidal ground height only applies when height_mode is \"EGM96\"")
     check_flight(takeoff_security_height, rth_height, speed, transitional_speed, takeoff_ref_point)
+    if not (is_number(ground_offset) and -MAX_GROUND_OFFSET <= ground_offset <= MAX_GROUND_OFFSET):
+        raise ExportError("The ground relative to the takeoff point must be between -%g and %g meters"
+                          % (MAX_GROUND_OFFSET, MAX_GROUND_OFFSET))
+    if ground_offset and height_mode != "relativeToStartPoint":
+        raise ExportError("The ground relative to the takeoff point only applies to heights above the takeoff point")
     if route_start is not None and (len(route_start) != 2 or not all(is_number(v) for v in route_start)):
         raise ExportError("The route start is (longitude, latitude)")
 
@@ -160,7 +169,7 @@ def settings(polygon, direction, height, cameras, overlap_h, overlap_w, margin=0
                     inclined_overlap_h=float(overlap_h if inclined_overlap_h is None else inclined_overlap_h) if collection_mode == "oblique" else None,
                     inclined_overlap_w=float(overlap_w if inclined_overlap_w is None else inclined_overlap_w) if collection_mode == "oblique" else None,
                     inclined_speed=None if inclined_speed is None else float(inclined_speed), model=model,
-                    surface_follow=surface_follow)
+                    surface_follow=surface_follow, ground_offset=float(ground_offset))
 
 
 class ExportError(ValueError):
@@ -328,6 +337,12 @@ def lens_index(s):
     return ",".join(c.lens or c.key for c in s.cameras)
 
 
+def flown_height(s):
+    """The height the aircraft flies above its reference: in ALT, above the takeoff point, the height above the area's
+    ground plus that ground's height over the takeoff point (settings' ground_offset); else the height"""
+    return s.height + (getattr(s, "ground_offset", 0.0) if s.height_mode == "relativeToStartPoint" else 0.0)
+
+
 def asl_heights(s):
     """(height, ellipsoidHeight) for EGM96 mode: the mission's flat target altitude above sea level, and its
     WGS84-ellipsoidal equivalent (what the aircraft actually flies - see wayline_folder). Matches Pilot 2's own
@@ -389,7 +404,7 @@ def template_kml(plan, s, now_ms, dsm=None):
     corners = list(s.polygon) + [s.polygon[0]]
     ET.SubElement(ring, k("coordinates")).text = "\n" + "\n".join(
         "                %s,%s,0" % (coordinate(lon), coordinate(lat)) for lon, lat, *_ in corners) + "\n              "
-    height, ellipsoid_height = asl_heights(s) if s.height_mode == "EGM96" else (s.height, s.height)
+    height, ellipsoid_height = asl_heights(s) if s.height_mode == "EGM96" else (flown_height(s), flown_height(s))
     add(placemark, "ellipsoidHeight", ellipsoid_height)
     add(placemark, "height", height)
 
@@ -566,7 +581,7 @@ def wayline_folder(document, wayline_id, plan, speed, s, pitch, fixed_heading, h
     start_action_group(folder, pitch)
     add(folder, "realTimeFollowSurfaceByFov", 0)
 
-    execute_height = asl_heights(s)[1] if s.height_mode == "EGM96" else s.height
+    execute_height = asl_heights(s)[1] if s.height_mode == "EGM96" else flown_height(s)
 
     points = plan.waypoints
     last = len(points) - 1
@@ -669,8 +684,8 @@ def mission_warnings(plan, s):
     elif s.height_mode == "EGM96":
         warnings.append("The height is measured above sea level, from public elevation data that can differ from "
                         "the real ground by a few meters: check the height before flying")
-    if s.rth_height < s.height + 10:
-        warnings.append("The return height (%g m) is not well above the flight height (%g m)" % (s.rth_height, s.height))
+    if s.rth_height < flown_height(s) + 10:
+        warnings.append("The return height (%g m) is not well above the flight height (%g m)" % (s.rth_height, flown_height(s)))
     return warnings
 
 

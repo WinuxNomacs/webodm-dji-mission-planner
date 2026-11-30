@@ -7,6 +7,10 @@
   FlightHub 2 does. Pilot 2 and FlightHub 2 area missions with timed photos now import.
 - The thermal camera alone, on every drone that has one (only the Matrice 4T's checked against a FlightHub 2 file).
   Missions with the thermal camera alone now import.
+- Area routes above the takeoff point (ALT) can set how far the area's ground is above or below the takeoff point
+  ("Ground relative to the takeoff point", FlightHub 2's Terrain Altitude Relative to Takeoff Point): the photos are
+  planned for the height above that ground, flown that much higher. Pilot 2 and FlightHub 2 missions that set it, which
+  were refused ("measured from a ground height for the area"), now import.
 
 ## 2.1.0 (2026-11-20)
 

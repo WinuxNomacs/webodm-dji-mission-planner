@@ -85,9 +85,10 @@ def _area_like(paths, drops, s, mode, uses_dsm, tif, name):
     if mode in ("EGM96", "relativeToStartPoint"):
         # ASL flies one altitude, the takeoff point's ground plus the height (wpml.asl_heights), as ALT does; its
         # settings always have the takeoff point's ground height
+        height = wpml.flown_height(s)       # in ALT, with the area's ground over the takeoff point
         if s.takeoff_ref_point is not None:
-            return _result("sea", paths, drops, _flat(s.takeoff_ref_point[2] + s.height))
-        return _result("takeoff", paths, drops, _flat(s.height))
+            return _result("sea", paths, drops, _flat(s.takeoff_ref_point[2] + height))
+        return _result("takeoff", paths, drops, _flat(height))
     if uses_dsm:
         over = _over_terrain(paths, drops, s.height, tif, name)
         if over is not None:

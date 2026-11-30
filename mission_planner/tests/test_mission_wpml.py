@@ -467,6 +467,24 @@ class TestAreaRouteOptions(SimpleTestCase):
         self.assertEqual(float(next(w.iter(W + "minShootInterval")).text), plan.nadir.interval / 4.0)
         self.assertEqual(next(w.iter(W + "actionTriggerParam")).text, "2")
 
+    def test_above_the_takeoff_point_the_areas_ground_over_it_raises_the_flight_not_the_photo_spacing(self):
+        level, _ = make(height_mode="relativeToStartPoint")
+        raised, s = make(height_mode="relativeToStartPoint", ground_offset=8.8)
+        self.assertEqual(raised.nadir.interval, level.nadir.interval)          # planned for the height above that ground
+        t, w = self.documents(height_mode="relativeToStartPoint", ground_offset=8.8)
+        self.assertEqual(self.text(t, "k:Document/k:Folder/w:waylineCoordinateSysParam/w:globalShootHeight"), "100.5")
+        self.assertEqual(self.text(t, "k:Document/k:Folder/k:Placemark/w:height"), "109.3")
+        self.assertEqual(self.text(t, "k:Document/k:Folder/k:Placemark/w:ellipsoidHeight"), "109.3")
+        self.assertEqual({e.text for e in w.iter("{%s}executeHeight" % wpml.WPML_NS)}, {"109.3"})
+
+    def test_the_areas_ground_over_the_takeoff_point_is_only_for_heights_above_it_and_within_500_m(self):
+        for kw, message in ((dict(ground_offset=5), "only applies to heights above the takeoff point"),
+                            (dict(height_mode="relativeToStartPoint", ground_offset=501), "between -500 and 500"),
+                            (dict(height_mode="relativeToStartPoint", ground_offset=None), "between -500 and 500")):
+            with self.assertRaises(ExportError) as ctx:
+                make(**kw)
+            self.assertIn(message, str(ctx.exception))
+
     def test_photos_every_so_many_meters_or_seconds_are_the_photo_modes(self):
         for mode in ("distance", "time"):
             t, _ = self.documents(photo_mode=mode)

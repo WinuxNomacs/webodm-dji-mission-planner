@@ -521,13 +521,22 @@ def read_kmz_route(data, name, template=None):
 
     values = read_values(config, folder, placemark)
     height = values["globalShootHeight"]
-    if altitude_mode != "asl":
-        # Pilot 2 measures the height from a ground height it keeps for the area, and flies the difference from the
-        # takeoff point's: the planner flies the height itself
+    ground_offset = 0.0
+    if altitude_mode == "alt":
+        # Above the takeoff point, Pilot 2 and FlightHub fly the height above a ground height they keep for the area
+        # (FlightHub's Terrain Altitude Relative to Takeoff Point): the planner's ground offset, kept to the micrometre
+        # of the flown height (the height is the form's)
+        ground_offset = float(altitude_text(number(placemark, "height", height) - float(form_number(height))))
+        if not -wpml.MAX_GROUND_OFFSET <= ground_offset <= wpml.MAX_GROUND_OFFSET:
+            raise KmzImportError("The area's ground is %g m from the takeoff point: the planner keeps it within %g m"
+                                 % (ground_offset, wpml.MAX_GROUND_OFFSET))
+    elif altitude_mode != "asl":
+        # Above the ground, the height is the height itself
         flown = number(placemark, "height", height)
         if abs(flown - height) > 0.001:
-            raise KmzImportError("The mission flies %g m above the takeoff point for a height of %g m: Pilot 2 measured "
-                                 "it from a ground height for the area, which the planner does not keep" % (flown, height))
+            raise KmzImportError("The mission flies %g m above the ground for a height of %g m: Pilot 2 measured it "
+                                 "from a ground height for the area, which the planner keeps only above the takeoff point"
+                                 % (flown, height))
     margin = number(placemark, "margin", 0.0)
     if margin < 0:
         raise KmzImportError("The margin (%g) must be 0 or more" % margin)
@@ -568,7 +577,7 @@ def read_kmz_route(data, name, template=None):
         "collection_mode": collection_mode, "gimbal_pitch": blank(gimbal_pitch), "inclined_overlap_h": blank(inclined_overlap_h),
         "inclined_overlap_w": blank(inclined_overlap_w), "inclined_speed": blank(inclined_speed),
         "takeoff_ellipsoidal_height": altitude_text(ellipsoidal), "surface_follow": surface_follow or "realtime",
-        "polygon": polygon, "takeoff": takeoff, "route_start": None,
+        "polygon": polygon, "takeoff": takeoff, "route_start": None, "ground_offset": altitude_text(ground_offset),
     }
 
     # What the planner sends for that form (requestBody): its numbers are those of the form's text
@@ -588,6 +597,7 @@ def read_kmz_route(data, name, template=None):
         "transitional_speed": n("transitional_speed"), "takeoff_mode": takeoff_mode, "elevation_optimize": elevation_optimize,
         "avoid_limit_area": avoid_limit_area, "photo_mode": photo_mode, "route_start": None, "name": name,
         "collection_mode": collection_mode, "route_type": "area", "surface_follow": settings["surface_follow"],
+        "ground_offset": n("ground_offset"),
     }
     if altitude_mode == "asl":
         body["takeoff_ellipsoidal_height"] = n("takeoff_ellipsoidal_height")

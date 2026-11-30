@@ -18,7 +18,7 @@ const HTML = `
   <input type="hidden" id="mp-takeoff-ellipsoidal-height">
   <button type="button" id="b-direct" data-seg="takeoff_mode" data-value="direct">Direct</button>
   <button type="button" id="b-safe" data-seg="takeoff_mode" data-value="safe">Safe</button>
-  <div id="mp-terrain-row"><input type="hidden" id="mp-surface-follow" value="realtime"><div id="mp-surface-follow-row"><button type="button" id="b-realtime" data-seg="surface_follow" data-value="realtime">Real-time follow</button><button type="button" id="b-dsm" data-seg="surface_follow" data-value="dsm">Terrain model</button></div><div id="mp-dsm-row" hidden><input type="hidden" id="mp-terrain-source" value="lidar"><div><button type="button" data-seg="terrain_source" data-value="lidar">Lidar surface (trees, roofs)</button><button type="button" data-seg="terrain_source" data-value="cop30">COP30</button></div></div></div><div id="mp-safe-row"></div>
+  <div id="mp-terrain-row"><input type="hidden" id="mp-surface-follow" value="realtime"><div id="mp-surface-follow-row"><button type="button" id="b-realtime" data-seg="surface_follow" data-value="realtime">Real-time follow</button><button type="button" id="b-dsm" data-seg="surface_follow" data-value="dsm">Terrain model</button></div><div id="mp-dsm-row" hidden><input type="hidden" id="mp-terrain-source" value="lidar"><div><button type="button" data-seg="terrain_source" data-value="lidar">Lidar surface (trees, roofs)</button><button type="button" data-seg="terrain_source" data-value="cop30">COP30</button></div></div></div><div id="mp-ground-offset-row" hidden><label id="mp-ground-offset-label">g</label><input id="mp-ground-offset"></div><div id="mp-safe-row"></div>
   <input id="mp-tsh"><input id="mp-rth"><input id="mp-transitional"><label id="mp-collision-margin-label"></label><input id="mp-collision-margin">
   <label class="mp-chip"><input type="checkbox" id="mp-elevation"> Elevation optimization</label><input type="checkbox" id="mp-geozone">
   <select id="mp-photo-mode"><option value="distance">d</option><option value="time">t</option></select>
@@ -106,13 +106,21 @@ describe("segmented buttons", () => {
         expect($("mp-height-label").textContent).toBe("Height above the ground (m)");
         expect($("mp-terrain-row").hidden).toBe(false);
         expect($("mp-safe-row").hidden).toBe(false);
+        expect($("mp-ground-offset-row").hidden).toBe(true);
         click("b-alt");
-        expect($("mp-height-label").textContent).toBe("Height above the takeoff point (m)");
+        expect($("mp-height-label").textContent).toBe("Height above the area's ground (m)");     // an area's, with its ground offset
         expect($("mp-terrain-row").hidden).toBe(true);
+        expect($("mp-ground-offset-row").hidden).toBe(false);          // the area's ground over the takeoff point, ALT only
         click("b-direct");
         expect($("mp-safe-row").hidden).toBe(true);
         click("b-safe");
         expect($("mp-safe-row").hidden).toBe(false);
+    });
+
+    it("keeps the takeoff point in the ALT label of a page without the ground offset (a linear route's)", () => {
+        $("mp-ground-offset-row").remove();
+        click("b-alt");
+        expect($("mp-height-label").textContent).toBe("Height above the takeoff point (m)");
     });
 
     it("selects ASL and shows the elevation-data height label, with the terrain row still hidden", () => {
