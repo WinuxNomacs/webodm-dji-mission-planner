@@ -1,6 +1,6 @@
 # DJI Pilot 2 sample missions (Matrice 4T and 4E)
 
-Real `.kmz` exports from DJI Pilot 2 (and two from FlightHub 2, marked below), checked in so the tests that compare LuxODM's planner/exporter against
+Real `.kmz` exports from DJI Pilot 2 (and some from FlightHub 2, marked below), checked in so the tests that compare LuxODM's planner/exporter against
 Pilot 2's own output always run. Without them those test classes skip silently (they look here by default;
 `DJI_KMZ_DIR` overrides the location).
 
@@ -30,4 +30,6 @@ The tests read specific facts out of specific files, so a regenerated file must 
 | `m4t-test-linear-single.kmz`, `m4t-test-linear-zigzag.kmz` | `test_mission_linear` | Linear (`mappingStrip`) routes, one single line and one zigzag, ALT, visible + thermal, 80/80 |
 | `m4t-test-slope.kmz` | `test_mission_slope` | Slope route (`mapping2d` with `facadeWaylineEnable` 1, ASL), visible + thermal, 80/80, 28.11 m from a 4-corner face (209 m to 79 m), speed 3.5 m/s; the tests compare its 92 points, heights, heading, pitch and photo interval |
 | `m4t-test-geo.kmz` | `test_mission_geometric` | Geometric (`mappingPrism`) route, ASL, visible + thermal, 80/80, 6.2 m from a 6-corner block (one corner turned in) 4.5 m high on ground 214.47 m, walls at 0.7 m/s, top face on (a Smart Oblique lawnmower, points 0 to 252); the tests compare its 196 wall points (253 on), heights, headings, turns and photo interval, its 32 roof lines (their run-ons, poses, speeds and turns; 31 lines point for point, within 0.5 m), its distance and duration, and import it with the top face on and off |
+| `m4t-timed-oblique-ir.kmz`, `m4t-timed-oblique.kmz`, `m4t-timed-oblique-forward70.kmz` | (upcoming: Phase 27, timed photos) | Made in FlightHub 2: the same M4T oblique area route, ALT, Timed Interval Shot, 29.29 m, 2.3 m/s, gimbal -45, direction 186, margin 3.05 m; thermal only, wide + thermal, and wide + thermal with forward overlap 70 % (85 % in the others, all other overlaps 85 %); the tests compare each pass's `minShootInterval` |
+| `m4t-timed-area-dsm.kmz` | (upcoming: Phase 27, timed photos) | Made in FlightHub 2: M4T ortho area route over an embedded DSM (AGL), Timed Interval Shot, wide + thermal, 85/85, 20.5 m, 1.5 m/s, direction 269, margin 0 (the same route as a distance-interval export, `multipleDistance` 1.5734 m); its place is public and was not moved |
 | `m4t-test-patrol.kmz`, `m4e-test-patrol.kmz` | (not planned yet) | Patrol (`targetdetection`) routes with their `wpmz/res/area/` files; the M4T one is thermal only |
