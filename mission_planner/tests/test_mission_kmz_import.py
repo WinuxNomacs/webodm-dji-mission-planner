@@ -15,6 +15,8 @@ from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, SimpleTestCase
 
+from xml.etree import ElementTree as ET
+
 from ..missions import geoid, wpml
 from ..missions.kmz_import import KmzImportError, altitude_text, form_number, read_kmz_dsm, read_kmz_route, route_name
 from .. import routes
@@ -203,7 +205,8 @@ class TestReadingPilot2Samples(SimpleTestCase):
 
     def test_the_imported_routes_export_the_same_heights_and_settings_as_the_samples(self):
         for name in ("TestAreaRoute.kmz", "HomerunThermalOnly.kmz", "testkmz-oblique-asl.kmz", "m4t-testkmz-oblique-AGL.kmz",
-                     "testkmz-oblique-speed-on.kmz"):
+                     "testkmz-oblique-speed-on.kmz", "TestAreaKMZ-30.kmz", "m4t-timed-area-dsm.kmz", "testkmz-oblique-alt.kmz",
+                     "m4t-timed-oblique-ir.kmz", "m4t-timed-oblique.kmz", "m4t-timed-oblique-forward70.kmz"):
             with self.subTest(name):
                 model, settings, b = read_kmz_route(sample(name), "x")
                 terrain = read_kmz_dsm(sample(name))
@@ -213,7 +216,7 @@ class TestReadingPilot2Samples(SimpleTestCase):
                             "direction", "margin", "orthoCameraOverlapH", "orthoCameraOverlapW", "inclinedGimbalPitch",
                             "takeOffSecurityHeight", "globalTransitionalSpeed", "heightMode", "imageFormat", "finishAction",
                             "exitOnRCLost", "flyToWaylineMode", "payloadSubEnumValue", "templateType", "surfaceFollowModeEnable",
-                            "isRealtimeSurfaceFollow", "dsmFile"):
+                            "isRealtimeSurfaceFollow", "dsmFile", "shootType"):
                     if tag in original:
                         self.assertIn(tag, again)
                         self.assertAlmostEqualOrSame(original[tag], again[tag], tag)
@@ -228,19 +231,137 @@ class TestReadingPilot2Samples(SimpleTestCase):
         except ValueError:
             self.assertEqual(set(a.split(",")), set(b.split(",")), tag)
 
+    def test_areas_with_timed_photos_are_read_with_their_cameras(self):
+        for name, cameras in (("TestAreaKMZ-30.kmz", ["visable", "ir"]), ("m4t-timed-area-dsm.kmz", ["visable", "ir"])):
+            with self.subTest(name):
+                model, s, b = read_kmz_route(sample(name), "x")
+                self.assertEqual((model, s["photo_mode"], b["photo_mode"], b["cameras"]), ("m4t", "time", "time", cameras))
+
+    def test_the_thermal_camera_alone_is_read(self):
+        model, s, b = read_kmz_route(sample("m4t-timed-oblique-ir.kmz"), "x")
+        self.assertEqual((s["lens_visible"], s["lens_ir"], b["cameras"]), ("false", "true", ["ir"]))
+
+    def test_missions_above_the_takeoff_point_keep_the_areas_ground_over_it(self):
+        # FlightHub's Terrain Altitude Relative to Takeoff Point (8.8 m in its panel), and Pilot 2's own ground height
+        for name, height, flown in (("m4t-timed-oblique.kmz", 29.291279063, 38.099998781), ("testkmz-oblique-alt.kmz", 50, 49.6258425191491)):
+            with self.subTest(name):
+                model, s, b = read_kmz_route(sample(name), "x")
+                self.assertEqual(s["altitude_mode"], "alt")
+                self.assertAlmostEqual(float(s["height"]), height, places=5)
+                self.assertAlmostEqual(float(s["height"]) + float(s["ground_offset"]), flown, places=6)
+                self.assertEqual(b["ground_offset"], float(s["ground_offset"]))
+
     def test_everything_else_pilot_2_exports_is_refused_with_the_reason(self):
         refused = {
             "m4e-test-area.kmz": "Smart Oblique", "m4e-test-area-alt50m-gsd1.41cm-ogsd1.99cm.kmz": "Smart Oblique",
             "m4t-test-area-alt15m-gsd0.62cm-ogsd0.88cm.kmz": "Smart Oblique", "HomerunObliqueII.kmz": "Smart Oblique",
-            "TestAreaKMZ-30.kmz": "seconds", "Homerun-Smart4e.kmz": "Smart 3D", "TestWaypointRoute.kmz": "panoShot",
+            "Homerun-Smart4e.kmz": "Smart 3D", "TestWaypointRoute.kmz": "panoShot",
             "m4t-test-waypoint.kmz": "video starts at point 2",
             "m4t-test-poi.kmz": r"heading mode \(fixed\)", "m4t-test-poi-toward-poi.kmz": r"heading mode \(fixed\)",
-            "m4t-test-patrol.kmz": "patrol", "testkmz-oblique-alt.kmz": "ground height for the area",
+            "m4t-test-patrol.kmz": "patrol",
         }
         for name, reason in refused.items():
             with self.subTest(name):
                 with self.assertRaisesRegex(KmzImportError, reason):
                     read_kmz_route(sample(name), "x")
+
+
+W = "{%s}" % wpml.WPML_NS
+K = "{%s}" % wpml.KML_NS
+
+
+def passes(data):
+    """Each pass (Folder) of a waylines.wpml: its first waypoint's action groups and the group that stops the photos,
+    each as (trigger, trigger parameter or None, [(action, {parameter: text})]), and its minShootInterval"""
+    result = []
+    document = ET.fromstring(files(data)["wpmz/waylines.wpml"]).find(K + "Document")
+    for folder in document.findall(K + "Folder"):
+        groups = []
+        for g in folder.iter(W + "actionGroup"):
+            trigger = g.find(W + "actionTrigger")
+            param = trigger.find(W + "actionTriggerParam")
+            actions = [(a.find(W + "actionActuatorFunc").text,
+                        {e.tag[len(W):]: e.text for e in a.findall(W + "actionActuatorFuncParam/*")})
+                       for a in g.findall(W + "action")]
+            groups.append((g.find(W + "actionGroupStartIndex").text, trigger.find(W + "actionTriggerType").text,
+                           None if param is None else param.text, actions))
+        first = [g[1:] for g in groups if g[0] == "0"]
+        stop = [g[1:] for g in groups if any(a[0] in ("stopTimeLapse", "stopContinuousShooting") for a in g[3])][0]
+        interval = float(next(folder.iter(W + "minShootInterval")).text)
+        result.append((first, stop, interval))
+    return result
+
+
+def timed_photos(data):
+    """(shootType, the seconds of each time lapse, how many stop, how many continuous shooting actions) of a mission"""
+    f = files(data)
+    template, waylines = f["wpmz/template.kml"].decode(), f["wpmz/waylines.wpml"].decode()
+    return (re.search(r"<wpml:shootType>([^<]+)<", template).group(1),
+            [float(v) for v in re.findall(r"<wpml:minShootInterval>([^<]+)<", waylines)],
+            waylines.count(">stopTimeLapse<"), waylines.count("ContinuousShooting<"))
+
+
+def without_interval(groups):
+    return [(t, p, [(f, {k: v for k, v in params.items() if k != "minShootInterval"}) for f, params in actions])
+            for t, p, actions in groups]
+
+
+class TestTimedPhotosAgainstFlightHub(SimpleTestCase):
+    """Timed photos are exported as FlightHub 2 and Pilot 2 write them (the m4t-timed-*.kmz and TestAreaKMZ-30.kmz
+    samples): a time lapse over each pass, at the photo spacing over the speed"""
+
+    def again(self, data):
+        model, settings, b = read_kmz_route(data, "x")
+        terrain = read_kmz_dsm(data)
+        return export(b, dsm=terrain and (terrain[0], terrain[1]["name"])), b
+
+    def test_each_pass_shoots_with_the_same_actions_as_the_sample(self):
+        for name in ("m4t-timed-oblique-ir.kmz", "m4t-timed-oblique.kmz", "m4t-timed-oblique-forward70.kmz",
+                     "m4t-timed-area-dsm.kmz", "TestAreaKMZ-30.kmz"):
+            with self.subTest(name):
+                original = sample(name)
+                ours, theirs = passes(self.again(original)[0]), passes(original)
+                self.assertEqual(len(ours), len(theirs))
+                for (first, stop, _), (first2, stop2, _) in zip(ours, theirs):
+                    self.assertEqual(without_interval(first), without_interval(first2))
+                    self.assertEqual(stop, stop2)
+
+    def test_the_straight_down_pass_takes_a_photo_as_often_as_the_sample(self):
+        # within 0.1%: FlightHub's thermal footprint is 0.07% shorter than the camera's numbers in drones.json
+        for name in ("m4t-timed-oblique-ir.kmz", "m4t-timed-oblique.kmz", "m4t-timed-oblique-forward70.kmz",
+                     "m4t-timed-area-dsm.kmz", "TestAreaKMZ-30.kmz"):
+            with self.subTest(name):
+                original = sample(name)
+                ours, theirs = passes(self.again(original)[0])[0][2], passes(original)[0][2]
+                self.assertAlmostEqual(ours / theirs, 1.0, delta=0.001)
+
+    def test_a_lower_forward_overlap_spaces_the_photos_further_in_time(self):
+        at_85 = passes(self.again(sample("m4t-timed-oblique.kmz"))[0])
+        at_70 = passes(self.again(sample("m4t-timed-oblique-forward70.kmz"))[0])
+        self.assertAlmostEqual(at_70[0][2], 2 * at_85[0][2], places=9)       # (1 - 0.70) / (1 - 0.85)
+        self.assertEqual([p[2] for p in at_70[1:]], [p[2] for p in at_85[1:]])     # the oblique passes keep their 85%
+
+    def test_an_oblique_pass_takes_its_photos_at_its_own_spacing_over_its_speed(self):
+        # Pilot 2 and FlightHub space oblique photos as straight-down ones; the planner spaces them for the tilted view
+        # (planning.plan_oblique_survey), in time as in distance
+        data, b = self.again(sample("m4t-timed-oblique.kmz"))
+        s = mission_planner_api.parse_settings(b)
+        plan = wpml.plan_from_settings(s)
+        expected = wpml.photo_seconds(plan.oblique[0], wpml.inclined_speed_of(plan, s))
+        for p in passes(data)[1:]:
+            self.assertAlmostEqual(p[2], expected, places=9)
+
+    def test_the_waypoints_fly_as_high_above_the_takeoff_point_as_the_samples(self):
+        for name in ("m4t-timed-oblique.kmz", "testkmz-oblique-alt.kmz"):
+            with self.subTest(name):
+                heights = lambda data: {round(float(h), 5) for h in re.findall(r"<wpml:executeHeight>([^<]+)<", files(data)["wpmz/waylines.wpml"].decode())}
+                self.assertEqual(heights(self.again(sample(name))[0]), heights(sample(name)))
+
+    def test_the_thermal_camera_alone_is_written_as_flighthub_writes_it(self):
+        data, b = self.again(sample("m4t-timed-oblique-ir.kmz"))
+        ours, theirs = wpml_values(files(data)["wpmz/template.kml"]), wpml_values(files(sample("m4t-timed-oblique-ir.kmz"))["wpmz/template.kml"])
+        for tag in ("imageFormat", "payloadSubEnumValue", "payloadEnumValue", "droneEnumValue", "shootType"):
+            self.assertEqual(ours[tag], theirs[tag], tag)
 
 
 def wpml_values(template):
@@ -260,6 +381,19 @@ class TestRoundTrip(SimpleTestCase):
         self.assertEqual(model, b["model"])
         self.assertEqual(files(export(again)), files(data))
         return settings
+
+    def test_the_areas_ground_over_the_takeoff_point_exports_the_same_file_again(self):
+        for b in (body(height_mode="relativeToStartPoint", ground_offset=8.25), oblique(height_mode="relativeToStartPoint", ground_offset=-3.5)):
+            with self.subTest(collection=b["collection_mode"]):
+                s = self.round_trip(b)
+                self.assertEqual(s["ground_offset"], str(b["ground_offset"]))
+
+    def test_timed_photos_and_the_thermal_camera_alone_export_the_same_file_again(self):
+        for b in (body(photo_mode="time"), oblique(photo_mode="time", height_mode="relativeToStartPoint"), body(cameras=["ir"]),
+                  oblique(cameras=["ir"], photo_mode="time", height_mode="relativeToStartPoint")):
+            with self.subTest(cameras=b["cameras"], photo_mode=b["photo_mode"], collection=b["collection_mode"]):
+                s = self.round_trip(b)
+                self.assertEqual(s["photo_mode"], b["photo_mode"])
 
     def test_every_model_mode_and_height_mode_exports_the_same_file_again(self):
         for model, cameras in (("m4t", ["visable", "ir"]), ("m4t", ["visable"]), ("m4e", ["visable"])):
@@ -314,7 +448,7 @@ class TestRoundTrip(SimpleTestCase):
         form = ("name lens_visible lens_ir height overlap_h overlap_w margin direction speed altitude_mode takeoff_mode "
                 "takeoff_security_height rth_height transitional_speed elevation_optimize avoid_limit_area photo_mode "
                 "takeoff_altitude finish_action exit_on_rc_lost collection_mode gimbal_pitch inclined_overlap_h "
-                "inclined_overlap_w inclined_speed takeoff_ellipsoidal_height surface_follow").split()
+                "inclined_overlap_w inclined_speed takeoff_ellipsoidal_height surface_follow ground_offset").split()
         for key in form:
             self.assertIsInstance(s[key], str, key)
         self.assertEqual(set(s), set(form) | {"polygon", "takeoff", "route_start"})
@@ -356,7 +490,7 @@ class TestRefusals(SimpleTestCase):
         self.refused(edited(data, element("doubleGridWaylineEnable", 1)), "double grid")
         self.refused(edited(data, element("efficiencyFlightModeEnable", 1)), "efficiency")
         self.refused(edited(data, element("caliFlightEnable", 1)), "calibration")
-        self.refused(edited(data, element("shootType", "time")), "seconds")
+        self.refused(edited(data, element("shootType", "burst")), r"photo mode \(burst\)")
 
     def test_an_elevation_model_that_is_not_in_the_file_or_not_pilot_2s_is_refused(self):
         data = export(body(surface_follow="dsm"), dsm=dsm())
@@ -374,13 +508,13 @@ class TestRefusals(SimpleTestCase):
         self.refused(edited(data, element("heightMode", "WGS84")), "height mode")
         self.refused(edited(data, element("droneEnumValue", 91)), "aircraft or camera")
         self.refused(edited(data, element("payloadSubEnumValue", 5)), "do not match")
-        self.refused(edited(data, element("imageFormat", "ir")), "cannot be planned for the Matrice 4T")
         self.refused(edited(export(body(model="m4e", cameras=["visable"])), element("imageFormat", "visable,ir")), "Matrice 4E")
 
     def test_a_mission_flown_at_another_height_than_its_own_is_refused(self):
-        for mode in ("relativeToStartPoint", "realTimeFollowSurface"):
-            data = export(body(height_mode=mode))
-            self.refused(edited(data, element("height", 39.5)), "flies 39.5 m above the takeoff point for a height of 40 m")
+        data = export(body(height_mode="realTimeFollowSurface"))
+        self.refused(edited(data, element("height", 39.5)), "flies 39.5 m above the ground for a height of 40 m")
+        # above the takeoff point, the difference is the area's ground over the takeoff point, up to 500 m
+        self.refused(edited(export(body(height_mode="relativeToStartPoint")), element("height", 600)), "ground is 560 m from the takeoff point")
 
     def test_an_oblique_mission_following_the_ground_in_real_time_is_refused(self):
         data = export(body(height_mode="relativeToStartPoint", collection_mode="oblique", gimbal_pitch=-45))

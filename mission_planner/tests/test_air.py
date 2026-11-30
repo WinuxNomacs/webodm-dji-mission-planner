@@ -68,6 +68,12 @@ class TestAreaRoute(BootTestCase):
         self.assertEqual(result["reference"], "sea")
         self.assertEqual(set(heights(result)), {245.5})
 
+    def test_relative_to_the_takeoff_point_the_areas_ground_over_it_raises_the_route(self):
+        plan, s = area(height_mode="relativeToStartPoint", takeoff_ref_point=TAKEOFF, ground_offset=8.5)
+        self.assertEqual(set(heights(air.area(plan, s))), {254.0})
+        plan, s = area(height_mode="relativeToStartPoint", ground_offset=-2.5)
+        self.assertEqual(set(heights(air.area(plan, s))), {27.5})
+
     def test_relative_to_the_takeoff_point_without_its_height_it_is_above_the_takeoff_point(self):
         plan, s = area(height_mode="relativeToStartPoint")
         result = air.area(plan, s)

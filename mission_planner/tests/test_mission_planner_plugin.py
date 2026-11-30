@@ -39,7 +39,8 @@ GEOMETRIC_ONLY_IDS = ("mp-base", "mp-top", "mp-block-heights", "mp-block-status"
 HEIGHT_MODE_IDS = ("mp-terrain-row", "mp-surface-follow", "mp-surface-follow-row", "mp-dsm-row", "mp-terrain-source", "mp-fetch-terrain",
                    "mp-terrain-status", "mp-elevation")
 LINEAR_ONLY_IDS = ("mp-left-extend", "mp-left-extend-label", "mp-right-extend", "mp-right-extend-label", "mp-single-line")
-AREA_ONLY_IDS = ("mp-direction", "mp-direction-slider", "mp-margin", "mp-margin-label", "mp-photo-mode",
+AREA_ONLY_IDS = ("mp-direction", "mp-direction-slider", "mp-margin", "mp-margin-label", "mp-ground-offset",
+                 "mp-ground-offset-row", "mp-ground-offset-label",
                  "mp-collection-mode", "mp-oblique-fields", "mp-start-button", "mp-start-text", "mp-longest",
                  "mp-gimbal-pitch", "mp-inclined-overlap-h", "mp-inclined-overlap-w", "mp-inclined-speed",
                  "mp-inclined-speed-label", "mp-inclined-speed-toggle")
@@ -211,7 +212,7 @@ class TestPlannerPlugin(BootTestCase):
         self.assertIn("cameras must be", self.error(body(cameras=["thermal"])))
         self.assertIn("cameras must be", self.error(body(cameras=[])))
         self.assertIn("cameras must be", self.error(body(cameras="ir")))
-        self.assertIn("cannot be exported yet", self.error(body(cameras=["ir"])))          # never seen in a Pilot 2 file
+        self.assertIn("cameras must be", self.error(body(model="m4e", cameras=["ir"])))     # the M4E has no thermal camera
         self.assertIn("height mode", self.error(body(height_mode="sky")))
         self.assertIn("must be text", self.error(body(height_mode=3)))
         self.assertIn("finish action", self.error(body(finish_action="crash")))
@@ -250,7 +251,7 @@ class TestPlannerPlugin(BootTestCase):
         self.assertEqual(self.post("export", body(rth_height=150))["X-Mission-Warnings"], "")
 
     def test_the_export_refuses_what_the_plan_refuses(self):
-        for bad in (body(polygon=[[1, 2], [3, 4]]), body(cameras=["ir"]), body(height=1)):
+        for bad in (body(polygon=[[1, 2], [3, 4]]), body(model="m4e", cameras=["ir"]), body(height=1)):
             res = self.post("export", bad)
             self.assertEqual(res.status_code, 400)
             self.assertIn("error", res.json())
@@ -303,9 +304,17 @@ class TestPlannerPlugin(BootTestCase):
         self.assertTrue('id="mp-takeoff-mode" name="takeoff_mode" value="safe"' in html)
         self.assertEqual(re.search(r'id="mp-lens-visible"[^>]*checked', html) is not None, True)
 
-    def test_the_options_that_cannot_be_exported_yet_are_disabled_in_the_form(self):
+    def test_timed_photos_are_offered_with_a_place_for_their_interval(self):
         html = self.client.get(route_url(self.route)).content.decode()
-        self.assertTrue('<option value="time" disabled>' in html)
+        self.assertIn('<option value="time">Timed interval shot</option>', html)
+        self.assertIn('id="mp-photo-interval" hidden', html)
+        owner = User.objects.get(username="testuser")
+        line = self.client.get(route_url(routes.create(owner=owner, name="Line", route_type="linear"))).content.decode()
+        self.assertIn('<option value="time">Timed interval shot</option>', line)
+        self.assertIn("no DJI file of this route type with them has been checked", line)
+        # DJI Fly takes its photos at points
+        fly = self.client.get(route_url(routes.create(owner=owner, name="Fly", route_type="area", model="mini4pro"))).content.decode()
+        self.assertNotIn('id="mp-photo-mode"', fly)
 
     def test_asl_is_available_and_needs_the_takeoff_elevation_fetched(self):
         html = self.client.get(route_url(self.route)).content.decode()
@@ -1022,7 +1031,6 @@ class TestAreaRouteApi(BootTestCase):
         self.assertLess(distance((float(first[0]), float(first[1])), corner), 12)
 
     def test_refuses_what_cannot_be_exported_or_is_not_valid(self):
-        self.assertIn("seconds cannot be exported yet", self.error(photo_mode="time"))
         self.assertIn("Unknown photo mode", self.error(photo_mode="often"))
         self.assertIn("must be text", self.error(photo_mode=5))
         self.assertIn("takeoff mode", self.error(takeoff_mode="teleport"))

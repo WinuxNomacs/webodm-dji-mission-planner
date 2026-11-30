@@ -45,7 +45,8 @@ class TestRegistry(SimpleTestCase):
         for model in NEW:
             thermal = model in ("m3t", "m30t", "m3td", "m4td")
             self.assertEqual(sorted(drones.DRONES[model].cameras), ["ir", "visable"] if thermal else ["visable"], model)
-            self.assertEqual(camera_sets(model), [["visable"], ["ir", "visable"]] if thermal else [["visable"]], model)
+            # thermal alone as the M4T writes it (a FlightHub file); only the M4T's was seen in a file
+            self.assertEqual(camera_sets(model), [["visable"], ["ir", "visable"], ["ir"]] if thermal else [["visable"]], model)
 
     def test_the_4_3_inch_cameras_give_dji_s_ground_sample_distance(self):
         # DJI: H/37.2 cm per pixel for the Mavic 3M's RGB camera, the same 4/3" 20 MP camera as the M3E's and M3D's

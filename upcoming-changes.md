@@ -8,9 +8,7 @@ to its title.
 
 **Up next**
 
-1. **Phase 27: timed photos and the thermal camera alone** (the user, 2026-11-30): a FlightHub 2 area route the
-   planner refuses to import. Samples in (fixtures on `phase-27-timed-photos`), decisions taken; the design is
-   in the Phase 27 section.
+Nothing planned: ask the user (check `new.md`).
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
 commits, then make it public.
@@ -56,6 +54,15 @@ the geoid grid, readable download errors, double downloads, and the remembered m
    access to it is withdrawn); revisit if a user meets one.
 
 **Done**
+- **Phase 27: timed photos, the thermal camera alone, and an area's ground over the takeoff point** (2026-11-30,
+  `phase-27-timed-photos`): "Timed interval shot" in every editor but DJI Fly's, the seconds the photo spacing takes
+  at the speed (`wpml.photo_seconds`), written as FlightHub 2 and Pilot 2 write an area pass (`wpml.start_time_lapse`,
+  matched against `m4t-timed-*.kmz` and `TestAreaKMZ-30.kmz`; linear, slope and geometric copy it, unchecked) and
+  shown under Photo mode and in the summary (`planner_core.photoIntervalText`, `photoEvery`); the thermal camera
+  alone for every thermal model (`drones.json`); ALT area routes' "Ground relative to the takeoff point"
+  (`wpml.flown_height`: the template, waylines, 3D view and DJI Fly). Such Pilot 2 and FlightHub files import
+  (`kmz_import`), the user's own included. Tests: `test_mission_kmz_import.TestTimedPhotosAgainstFlightHub`, the
+  wpml, linear, slope, geometric, air and DJI Fly modules, Jest; live: `timed_photos_check.js`.
 - **Phase 23: your WebODM task in the editors' map** (2026-11-20, `phase-23-task-surface`): Map layers' "WebODM task"
   lists the user's processed tasks over the route (`TaskSurfacesView`, `task-surfaces`); one picked shows its DSM as the
   3D ground and/or its orthophoto (WebODM's own tiles) over the basemap, remembered per route in the browser
@@ -1352,7 +1359,7 @@ for the fallback. The UK: England now; Scotland, Wales and Northern Ireland unde
 (follows Phase 5): Canada's DSM, not its DTM, as for the US; the bare-earth model would have routes fly closer to
 trees than set.
 
-## Phase 27: timed photos and the thermal camera alone (requested 2026-11-30, being planned)
+## Phase 27: timed photos and the thermal camera alone (requested 2026-11-30, built the same day)
 
 **Why** (the user, 2026-11-30): a FlightHub 2 oblique area route for the M4T (thermal camera only, Photo Mode "Timed
 Interval Shot", height relative to the takeoff point) opens in Pilot 2 and FlightHub but the import refuses it: "The
@@ -1413,6 +1420,20 @@ interval; the thermal camera alone (`{"cameras": ["ir"], "value": 2}`) for the m
 - The thermal camera alone for every thermal model in `drones.json` (M4T, M4TD, M3T, M3TD, M30T, H20T, H20N, H30T),
   written as the M4T's file is (`payloadSubEnumValue` 2). Only the M4T is checked against a real file; the others
   are assumed to match.
+- Found building it: FlightHub's oblique samples (the user's own route) also fly 8.8 m higher than their height
+  (Terrain Altitude Relative to Takeoff Point), which the import refused. The user chose (2026-11-30) to add the
+  setting: "Ground relative to the takeoff point" in the area editor under the ALT height, the photos planned for the
+  height, flown height + offset above the takeoff point, within 500 m; AGL keeps refusing a flown height other than
+  its own. Pilot 2's `testkmz-oblique-alt.kmz` (0.37 m below) imports with it too.
+
+**As built:**
+- Oblique passes keep the planner's own spacing for the tilted view (`planning.plan_oblique_survey`), in time as in
+  distance: FlightHub and Pilot 2 space and time them as straight-down passes (5.1167 m in all five passes of
+  `testkmz-oblique-alt.kmz`; 0.977 s in all five of `m4t-timed-oblique.kmz`), so the planner's oblique passes take
+  fewer photos than theirs (2.09 s against 0.98 s for the user's route). A choice to revisit for both modes together.
+- DJI Fly has no photo mode (its photos are per point): the editors hide it and the export refuses "time".
+- The editors round the height and the offset as typed numbers (29.29 and 8.81 for the user's 29.291279 and
+  8.808719): the flown height is the same within 0.01 mm (38.1 against 38.099998781).
 
 ## Phase 19: true distances in area and linear routes (planned 2026-11-19, built 2026-11-20)
 

@@ -7,6 +7,9 @@
         // untouched form should cruise at a cautious, predictable speed, not "as fast as the photos allow".
         speed: "1.79", altitude_mode: "agl", takeoff_mode: "safe", takeoff_security_height: "20", rth_height: "100", transitional_speed: "15",
         elevation_optimize: "true", avoid_limit_area: "false", photo_mode: "distance", takeoff_altitude: "",
+        // ALT only: how far the area's ground is above the takeoff point (FlightHub's Terrain Altitude Relative to Takeoff
+        // Point); blank is 0. The photos are planned for the height above that ground, flown that much higher.
+        ground_offset: "",
         finish_action: "goHome", exit_on_rc_lost: "goContinue",
         // Oblique also flies 4 tilted passes (see app/missions/wpml.py's OBLIQUE_HEADINGS); with AGL it follows the
         // route's terrain, embedded in the mission (see app/missions/terrain.py). inclined_overlap_h/w and inclined_speed default empty: empty mirrors the ortho
@@ -42,6 +45,10 @@
     // DSM height mode, from the terrain fetched for the route (see wpml.uses_dsm).
     var ALTITUDE_MODES = {agl: "realTimeFollowSurface", alt: "relativeToStartPoint", asl: "EGM96"};
     var TAKEOFF_MODES = ["safe", "direct"];
+    // A photo every so many meters, or every so many seconds (the seconds the spacing takes at the speed: worked out
+    // by the server, as FlightHub does, never typed); every route type but waypoints (whose photos are per point)
+    var PHOTO_MODES = ["distance", "time"];
+    var MAX_GROUND_OFFSET = 500;     // m (wpml.MAX_GROUND_OFFSET)
     var FINISH_ACTIONS = ["goHome", "noAction", "autoLand", "gotoFirstWaypoint"];
     var RC_LOST = ["goContinue", "executeLostAction"];
 
@@ -85,7 +92,12 @@
 
         if (!ALTITUDE_MODES[f.altitude_mode]) errors.altitude_mode = "Choose how the height is kept"; else { values.altitude_mode = f.altitude_mode; values.height_mode = ALTITUDE_MODES[f.altitude_mode]; }
         if (TAKEOFF_MODES.indexOf(f.takeoff_mode) === -1) errors.takeoff_mode = "Choose safe takeoff or direct ascent"; else values.takeoff_mode = f.takeoff_mode;
-        if (f.photo_mode !== "distance") errors.photo_mode = "Photos every so many seconds are not available yet: use a photo every so many meters"; else values.photo_mode = f.photo_mode;
+        if (values.altitude_mode === "alt") {
+            var offset = String(f.ground_offset === undefined ? "" : f.ground_offset).trim() === "" ? 0 : toNumber(f.ground_offset);
+            if (isNaN(offset) || Math.abs(offset) > MAX_GROUND_OFFSET) errors.ground_offset = "The ground relative to the takeoff point must be between -" + MAX_GROUND_OFFSET + " and " + MAX_GROUND_OFFSET + " m (or empty: level with it)";
+            else values.ground_offset = offset;
+        }
+        if (PHOTO_MODES.indexOf(f.photo_mode) === -1) errors.photo_mode = "Choose photos every so many meters or seconds"; else values.photo_mode = f.photo_mode;
         values.elevation_optimize = toBool(f.elevation_optimize);
         values.avoid_limit_area = toBool(f.avoid_limit_area);
 
@@ -167,6 +179,8 @@
         // Only meaningful (and only valid server-side) for altitude_mode "asl" - see the "fetch from elevation
         // data" action in planner.js, which is the only thing that ever sets takeoff_ellipsoidal_height.
         if (v.altitude_mode === "asl") body.takeoff_ellipsoidal_height = v.takeoff_ellipsoidal_height;
+        // Only valid server-side above the takeoff point (ALT)
+        if (v.altitude_mode === "alt") body.ground_offset = v.ground_offset;
         // The oblique-only settings are only sent (and only valid server-side) for collection_mode "oblique"
         if (v.collection_mode === "oblique") {
             body.gimbal_pitch = v.gimbal_pitch;
@@ -260,7 +274,7 @@
             {label: "Area", value: summary.area === undefined ? "" : formatArea(summary.area)},
             {label: "Flight lines", value: String(summary.lines)},
             {label: "Distance between lines", value: round(summary.spacing, 2) + " m"},
-            {label: "A photo every", value: round(summary.interval, 2) + " m"},
+            {label: "A photo every", value: photoEvery(summary)},
             {label: "Photos", value: String(summary.photos)},
             {label: "Speed", value: round(summary.speed, 1) + " m/s (at most " + round(summary.max_speed, 1) + " m/s)"},
             {label: "Flight", value: formatDistance(summary.distance) + ", " + formatDuration(summary.duration)}
@@ -270,6 +284,20 @@
             rows.push({label: "Pixel size, " + (CAMERA_LABELS[k] || k), value: round(cm, cm < 1 ? 2 : 1) + " cm"});
         });
         return rows.filter(function (r) { return r.value !== ""; });
+    }
+
+    // How often the photos are taken, in the results: their spacing, and the seconds that takes when they are timed
+    function photoEvery(summary) {
+        return summary.photo_mode === "time" ? round(summary.photo_seconds, 2) + " s (" + round(summary.interval, 2) + " m)"
+                                             : round(summary.interval, 2) + " m";
+    }
+
+    // The seconds between photos, shown beside the editor's Photo mode when they are timed: "" otherwise
+    function photoIntervalText(summary) {
+        if (!summary || summary.photo_mode !== "time") return "";
+        var text = "A photo every " + round(summary.photo_seconds, 2) + " s";
+        if (summary.oblique) text += " (oblique passes: " + round(summary.oblique.photo_seconds, 2) + " s)";
+        return text + ": the photo spacing at the speed.";
     }
 
     // -- map layers -------------------------------------------------------------------------------------------------
@@ -952,9 +980,9 @@
     // Checks the form of a linear route, as parseForm does for an area. With a single line, the height is the one
     // that covers the strip (values.height), not the one typed.
     function parseLinearForm(form, model) {
-        var f = Object.assign({}, LINEAR_DEFAULTS, form, {direction: "0", margin: "0", photo_mode: "distance", collection_mode: "ortho"});
+        var f = Object.assign({}, LINEAR_DEFAULTS, form, {direction: "0", margin: "0", collection_mode: "ortho", ground_offset: ""});
         var parsed = parseForm(f), errors = parsed.errors, values = parsed.values;
-        delete values.direction; delete values.margin; delete values.photo_mode; delete values.collection_mode;
+        delete values.direction; delete values.margin; delete values.collection_mode; delete values.ground_offset;
         delete values.gimbal_pitch; delete values.inclined_overlap_h; delete values.inclined_overlap_w; delete values.inclined_speed;
 
         ["left_extend", "right_extend"].forEach(function (k) {
@@ -992,6 +1020,7 @@
             takeoff_security_height: v.takeoff_security_height, rth_height: v.rth_height, finish_action: v.finish_action,
             exit_on_rc_lost: v.exit_on_rc_lost, transitional_speed: v.transitional_speed, takeoff_mode: v.takeoff_mode,
             elevation_optimize: v.elevation_optimize, avoid_limit_area: v.avoid_limit_area, surface_follow: v.surface_follow,
+            photo_mode: v.photo_mode,
             takeoff_ref_point: takeoff && v.takeoff_altitude !== null ? [takeoff[0], takeoff[1], v.takeoff_altitude] : null
         };
         if (v.altitude_mode === "asl") body.takeoff_ellipsoidal_height = v.takeoff_ellipsoidal_height;
@@ -1048,7 +1077,7 @@
             {label: "Distance between lines", value: summary.lines > 1 ? round(summary.spacing, 2) + " m" : ""},
             {label: "Height", value: round(summary.height, 1) + " m"},
             {label: "Pass along the bends", value: summary.bend_pass ? "yes, camera at -45°" : "no"},
-            {label: "A photo every", value: round(summary.interval, 2) + " m"},
+            {label: "A photo every", value: photoEvery(summary)},
             {label: "Photos", value: String(summary.photos)},
             {label: "Speed", value: round(summary.speed, 1) + " m/s (at most " + round(summary.max_speed, 1) + " m/s)"},
             {label: "Flight", value: formatDistance(summary.distance) + ", " + formatDuration(summary.duration)}
@@ -1069,10 +1098,10 @@
     var MAX_CORNERS = 50;
 
     function parseSlopeForm(form) {
-        var f = Object.assign({}, SLOPE_DEFAULTS, form, {altitude_mode: "alt", direction: "0", margin: "0", photo_mode: "distance",
+        var f = Object.assign({}, SLOPE_DEFAULTS, form, {altitude_mode: "alt", direction: "0", margin: "0",
                                                           collection_mode: "ortho", surface_follow: "realtime"});
         var parsed = parseForm(f), errors = parsed.errors, values = parsed.values;
-        ["direction", "margin", "photo_mode", "collection_mode", "gimbal_pitch", "inclined_overlap_h", "inclined_overlap_w",
+        ["direction", "margin", "ground_offset", "collection_mode", "gimbal_pitch", "inclined_overlap_h", "inclined_overlap_w",
          "inclined_speed", "altitude_mode", "height_mode", "elevation_optimize", "surface_follow", "takeoff_ellipsoidal_height"]
             .forEach(function (k) { delete values[k]; });
         if (errors.height) errors.height = "The distance from the face must be between " + LIMITS.height[0] + " and " + LIMITS.height[1] + " m";
@@ -1113,6 +1142,7 @@
             overlap_h: v.overlap_h, overlap_w: v.overlap_w, speed: v.speed, takeoff_security_height: v.takeoff_security_height,
             rth_height: v.rth_height, finish_action: v.finish_action, exit_on_rc_lost: v.exit_on_rc_lost,
             transitional_speed: v.transitional_speed, takeoff_mode: v.takeoff_mode, avoid_limit_area: v.avoid_limit_area,
+            photo_mode: v.photo_mode,
             takeoff_ref_point: takeoff && v.takeoff_altitude !== null ? [takeoff[0], takeoff[1], v.takeoff_altitude] : null
         };
     }
@@ -1129,7 +1159,7 @@
             {label: "Flight lines", value: String(summary.lines)},
             {label: "Distance between lines", value: summary.lines > 1 ? round(summary.spacing, 2) + " m" : ""},
             {label: "Distance from the face", value: round(summary.height, 1) + " m"},
-            {label: "A photo every", value: round(summary.interval, 2) + " m"},
+            {label: "A photo every", value: photoEvery(summary)},
             {label: "Photos", value: String(summary.photos)},
             {label: "Speed", value: round(summary.speed, 1) + " m/s (at most " + round(summary.max_speed, 1) + " m/s)"},
             {label: "Flight", value: formatDistance(summary.distance) + ", " + formatDuration(summary.duration)}
@@ -1222,6 +1252,7 @@
             overlap_h: v.overlap_h, overlap_w: v.overlap_w, speed: v.speed, takeoff_security_height: v.takeoff_security_height,
             rth_height: v.rth_height, finish_action: v.finish_action, exit_on_rc_lost: v.exit_on_rc_lost,
             transitional_speed: v.transitional_speed, takeoff_mode: v.takeoff_mode, avoid_limit_area: v.avoid_limit_area,
+            photo_mode: v.photo_mode,
             takeoff_ref_point: takeoff && v.takeoff_altitude !== null ? [takeoff[0], takeoff[1], v.takeoff_altitude] : null
         };
     }
@@ -1233,7 +1264,7 @@
             {label: "Loops", value: String(summary.loops)},
             {label: "Distance between loops", value: summary.loops > 1 ? round(summary.spacing, 2) + " m" : ""},
             {label: "Distance from the walls", value: round(summary.height, 1) + " m (" + round(summary.closest, 1) + " m at the closest corner)"},
-            {label: "A photo every", value: round(summary.interval, 2) + " m"},
+            {label: "A photo every", value: photoEvery(summary)},
             {label: "Roof", value: summary.roof_lines ? summary.roof_lines + " lines " + round(summary.roof_spacing, 2) + " m apart, " +
                                    round(summary.height, 1) + " m above the top, " + summary.roof_photos + " photos (Smart Oblique)" : "Not mapped"},
             {label: "Photos", value: String(summary.photos)},
@@ -1367,7 +1398,7 @@
     }
 
     var api = {collisionMargin: collisionMargin, failure: failure, DRONES: DRONES, GSD_PER_M: GSD_PER_M, GSD_PER_M_BY_MODEL: GSD_PER_M_BY_MODEL, copiedHeight: copiedHeight, gsdCm: gsdCm, heightForGsd: heightForGsd, roundTo: roundTo, OSM: OSM, TERRAIN_SOURCE: TERRAIN_SOURCE, basemapSource: basemapSource, chooseBasemap: chooseBasemap, DEFAULTS: DEFAULTS, LIMITS: LIMITS, parseForm: parseForm, requestBody: requestBody, bearing: bearing, distance: distance,
-               longestSideDirection: longestSideDirection, areaBounds: areaBounds, rectangleCorners: rectangleCorners, formatArea: formatArea, formatDuration: formatDuration, formatDistance: formatDistance, summaryRows: summaryRows, parseCoordinates: parseCoordinates,
+               longestSideDirection: longestSideDirection, areaBounds: areaBounds, rectangleCorners: rectangleCorners, formatArea: formatArea, formatDuration: formatDuration, formatDistance: formatDistance, summaryRows: summaryRows, photoIntervalText: photoIntervalText, parseCoordinates: parseCoordinates,
                photonLanguage: photonLanguage, photonUrl: photonUrl, photonSuggestions: photonSuggestions, suggestPlaces: suggestPlaces, showSuggestion: showSuggestion,
                metersToFeet: metersToFeet, feetToMeters: feetToMeters, mpsToMph: mpsToMph, mphToMps: mphToMps,
                WAYPOINT_DEFAULTS: WAYPOINT_DEFAULTS, parseWaypointForm: parseWaypointForm, parsePointForm: parsePointForm, pointsError: pointsError,

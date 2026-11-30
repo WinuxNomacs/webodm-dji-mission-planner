@@ -7,7 +7,8 @@
     "payload": 89,
     "payload_sub": [
       {"cameras": ["visable"], "value": 0},
-      {"cameras": ["visable", "ir"], "value": 2}
+      {"cameras": ["visable", "ir"], "value": 2},
+      {"cameras": ["ir"], "value": 2}
     ],
     "cameras": [
       {"key": "ir", "label": "M4T thermal", "focal_mm": 12.0, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512},
@@ -15,7 +16,7 @@
     ],
     "route_types": ["area", "linear", "waypoint", "slope", "geometric"],
     "realtime_follow": true,
-    "source": "Enums and payload sub enums from Pilot 2 exports (thermal alone and the zoom camera never seen in a file). Cameras from a real Matrice 4T's images (EXIF): thermal 640x512 at 12 micrometers; wide 4032x3024, its sensor size from the 24 mm equivalent of the 6.7 mm lens (approximate). Confirmed against Pilot 2 area missions: at 14.02 m it spaced photos 1.0761 m and lines 1.35 m apart for 85% overlap, within 0.1% and 0.3% of these numbers."
+    "source": "Enums and payload sub enums from Pilot 2 exports (the zoom camera never seen in a file); thermal alone writes 2, as both cameras do (a FlightHub 2 export, 2026-11-30). Cameras from a real Matrice 4T's images (EXIF): thermal 640x512 at 12 micrometers; wide 4032x3024, its sensor size from the 24 mm equivalent of the 6.7 mm lens (approximate). Confirmed against Pilot 2 area missions: at 14.02 m it spaced photos 1.0761 m and lines 1.35 m apart for 85% overlap, within 0.1% and 0.3% of these numbers."
   },
   "m4e": {
     "label": "DJI Matrice 4E",
@@ -57,7 +58,8 @@
     "payload": 67,
     "payload_sub": [
       {"cameras": ["visable"], "value": 0},
-      {"cameras": ["visable", "ir"], "value": 2}
+      {"cameras": ["visable", "ir"], "value": 2},
+      {"cameras": ["ir"], "value": 2}
     ],
     "cameras": [
       {"key": "ir", "label": "M3T thermal", "focal_mm": 9.1, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512},
@@ -107,7 +109,8 @@
     "payload": 53,
     "payload_sub": [
       {"cameras": ["visable"], "value": 0},
-      {"cameras": ["visable", "ir"], "value": 2}
+      {"cameras": ["visable", "ir"], "value": 2},
+      {"cameras": ["ir"], "value": 2}
     ],
     "cameras": [
       {"key": "ir", "label": "M30T thermal", "focal_mm": 9.1, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512},
@@ -141,7 +144,8 @@
     "payload": 81,
     "payload_sub": [
       {"cameras": ["visable"], "value": 0},
-      {"cameras": ["visable", "ir"], "value": 2}
+      {"cameras": ["visable", "ir"], "value": 2},
+      {"cameras": ["ir"], "value": 2}
     ],
     "cameras": [
       {"key": "ir", "label": "M3TD thermal", "focal_mm": 9.1, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512},
@@ -175,7 +179,8 @@
     "payload": 99,
     "payload_sub": [
       {"cameras": ["visable"], "value": 0},
-      {"cameras": ["visable", "ir"], "value": 2}
+      {"cameras": ["visable", "ir"], "value": 2},
+      {"cameras": ["ir"], "value": 2}
     ],
     "cameras": [
       {"key": "ir", "label": "M4TD thermal", "focal_mm": 12.0, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512},
@@ -209,7 +214,8 @@
     "payload": 43,
     "payload_sub": [
       {"cameras": ["visable"], "value": 0},
-      {"cameras": ["visable", "ir"], "value": 2}
+      {"cameras": ["visable", "ir"], "value": 2},
+      {"cameras": ["ir"], "value": 2}
     ],
     "cameras": [
       {"key": "ir", "label": "H20T thermal", "focal_mm": 13.5, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512, "lens": "ir"},
@@ -227,7 +233,8 @@
     "payload": 61,
     "payload_sub": [
       {"cameras": ["visable"], "value": 0},
-      {"cameras": ["visable", "ir"], "value": 2}
+      {"cameras": ["visable", "ir"], "value": 2},
+      {"cameras": ["ir"], "value": 2}
     ],
     "cameras": [
       {"key": "ir", "label": "H20N thermal", "focal_mm": 12.0, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512, "lens": "ir"},
@@ -261,7 +268,8 @@
     "payload": 83,
     "payload_sub": [
       {"cameras": ["visable"], "value": 0},
-      {"cameras": ["visable", "ir"], "value": 2}
+      {"cameras": ["visable", "ir"], "value": 2},
+      {"cameras": ["ir"], "value": 2}
     ],
     "cameras": [
       {"key": "ir", "label": "H30T thermal", "focal_mm": 24.0, "sensor_w_mm": 15.36, "sensor_h_mm": 12.288, "px_w": 1280, "px_h": 1024, "lens": "ir"},
@@ -295,7 +303,8 @@
     "payload": 43,
     "payload_sub": [
       {"cameras": ["visable"], "value": 0},
-      {"cameras": ["visable", "ir"], "value": 2}
+      {"cameras": ["visable", "ir"], "value": 2},
+      {"cameras": ["ir"], "value": 2}
     ],
     "cameras": [
       {"key": "ir", "label": "H20T thermal", "focal_mm": 13.5, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512, "lens": "ir"},
@@ -313,7 +322,8 @@
     "payload": 61,
     "payload_sub": [
       {"cameras": ["visable"], "value": 0},
-      {"cameras": ["visable", "ir"], "value": 2}
+      {"cameras": ["visable", "ir"], "value": 2},
+      {"cameras": ["ir"], "value": 2}
     ],
     "cameras": [
       {"key": "ir", "label": "H20N thermal", "focal_mm": 12.0, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512, "lens": "ir"},
@@ -347,7 +357,8 @@
     "payload": 83,
     "payload_sub": [
       {"cameras": ["visable"], "value": 0},
-      {"cameras": ["visable", "ir"], "value": 2}
+      {"cameras": ["visable", "ir"], "value": 2},
+      {"cameras": ["ir"], "value": 2}
     ],
     "cameras": [
       {"key": "ir", "label": "H30T thermal", "focal_mm": 24.0, "sensor_w_mm": 15.36, "sensor_h_mm": 12.288, "px_w": 1280, "px_h": 1024, "lens": "ir"},

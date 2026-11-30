@@ -21,7 +21,7 @@ class DronesTestCase(SimpleTestCase):
         self.assertEqual(list(drones.DRONES)[:2], ["m4t", "m4e"])
         m4t, m4e = drones.DRONES["m4t"], drones.DRONES["m4e"]
         self.assertEqual((m4t.drone, m4t.payload, m4t.app), ((99, 1), 89, "pilot2"))
-        self.assertEqual(m4t.payload_sub, {frozenset(["visable"]): 0, frozenset(["visable", "ir"]): 2})
+        self.assertEqual(m4t.payload_sub, {frozenset(["visable"]): 0, frozenset(["visable", "ir"]): 2, frozenset(["ir"]): 2})
         self.assertEqual((m4e.drone, m4e.payload, m4e.payload_sub), ((99, 0), 88, {frozenset(["visable"]): 0}))
 
     def test_the_cameras_are_those_measured_from_real_images(self):

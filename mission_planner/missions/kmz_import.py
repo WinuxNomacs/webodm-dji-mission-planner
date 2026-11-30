@@ -3,7 +3,7 @@ Import of an area, linear, slope, geometric or waypoint mission exported by DJI 
 mission planner.
 
 Only what the planner can export again exactly is imported: an area mission (straight down, or with the 4 oblique
-passes) of an aircraft of drones.json, with photos every so many meters and heights in one of the planner's height modes, a
+passes) of an aircraft of drones.json, with photos every so many meters or seconds and heights in one of the planner's height modes, a
 linear (strip) mission with the same options, a slope mission (Pilot 2's facade option on an area, heights above sea
 level), a geometric (prism) mission round a block, its top face (the roof) mapped or not, or a waypoint mission whose
 actions are those the planner writes (turning, tilting the gimbal, hovering, taking photos). An area or linear mission that follows the terrain from an
@@ -94,7 +94,7 @@ def read_corners(placemark, what="slope"):
 
 def read_slope_route(config, folder, placemark, name):
     """The route of a Pilot 2 slope mission: read_kmz_route for an area with the facade option"""
-    check_options(placemark, allowed=("facadeWaylineEnable",))
+    photo_mode = check_options(placemark, allowed=("facadeWaylineEnable",), photo_modes=wpml.PHOTO_MODES)
     system = find(folder, "waylineCoordinateSysParam")
     if text(system, "coordinateMode") != "WGS84":
         raise KmzImportError("The mission's coordinates are not WGS84")
@@ -119,7 +119,7 @@ def read_slope_route(config, folder, placemark, name):
         "rth_height": form_number(values["globalRTHHeight"]), "transitional_speed": form_number(transitional_speed),
         "avoid_limit_area": "true" if avoid_limit_area else "false",
         "takeoff_altitude": "" if ref is None else altitude_text(ref[2]), "finish_action": finish_action,
-        "exit_on_rc_lost": exit_on_rc_lost, "corners": corners, "takeoff": takeoff,
+        "exit_on_rc_lost": exit_on_rc_lost, "corners": corners, "takeoff": takeoff, "photo_mode": photo_mode,
     }
 
     def n(key):
@@ -132,7 +132,7 @@ def read_slope_route(config, folder, placemark, name):
         "finish_action": finish_action, "exit_on_rc_lost": exit_on_rc_lost,
         "takeoff_ref_point": None if ref is None else [ref[0], ref[1], n("takeoff_altitude")],
         "transitional_speed": n("transitional_speed"), "takeoff_mode": takeoff_mode,
-        "avoid_limit_area": avoid_limit_area, "name": name,
+        "avoid_limit_area": avoid_limit_area, "name": name, "photo_mode": photo_mode,
     }
     return model, settings, body
 
@@ -264,8 +264,8 @@ def read_aircraft(config, names):
             by_name = {c.lens or c.key: c.key for c in aircraft.cameras.values()}
             lenses = frozenset(by_name.get(name, name) for name in names)
             if lenses not in aircraft.payload_sub:
-                raise KmzImportError("The mission's cameras (%s) cannot be planned for the %s yet: only the wide camera, "
-                                     "or the thermal and wide cameras together" % (", ".join(sorted(names)), aircraft.name))
+                raise KmzImportError("The mission's cameras (%s) are not a choice the %s offers"
+                                     % (", ".join(sorted(names)), aircraft.name))
             # The cameras are read from imageFormat; the payload sub enum is only checked to be one the aircraft writes,
             # as Pilot 2 wrote 0 for an M4T waypoint route with both cameras (m4t-test-poi-waypoint.kmz), where every
             # other file with both says 2.
@@ -324,8 +324,9 @@ def read_geometric_route(config, folder, name):
         raise KmzImportError("The mission's coordinates are not WGS84")
     if text(system, "heightMode") != "EGM96":
         raise KmzImportError("The block's heights are in %s: Pilot 2 writes them above sea level (EGM96)" % text(system, "heightMode"))
-    if text(placemark, "shootType", "distance") != "distance":
-        raise KmzImportError("The mission takes photos every so many seconds: the planner only takes them every so many meters")
+    photo_mode = text(placemark, "shootType", "distance")
+    if photo_mode not in wpml.PHOTO_MODES:
+        raise KmzImportError("The mission's photo mode (%s) is not one the planner offers" % photo_mode)
     if text(placemark, "trajectoryType", "horiz") != "horiz":
         raise KmzImportError("The mission flies up and down the walls: the planner only flies level loops round the block")
     if text(placemark, "startPositionType", "top") != "top":
@@ -356,7 +357,7 @@ def read_geometric_route(config, folder, name):
         "avoid_limit_area": "true" if avoid_limit_area else "false",
         "takeoff_altitude": "" if ref is None else altitude_text(ref[2]), "finish_action": finish_action,
         "exit_on_rc_lost": exit_on_rc_lost, "base": form_number(base), "top": form_number(base + height),
-        "outline": outline, "takeoff": takeoff, "roof": "true" if roof else "false",
+        "outline": outline, "takeoff": takeoff, "roof": "true" if roof else "false", "photo_mode": photo_mode,
     }
 
     def n(key):
@@ -369,22 +370,27 @@ def read_geometric_route(config, folder, name):
         "rth_height": n("rth_height"), "finish_action": finish_action, "exit_on_rc_lost": exit_on_rc_lost,
         "takeoff_ref_point": None if ref is None else [ref[0], ref[1], n("takeoff_altitude")],
         "transitional_speed": n("transitional_speed"), "takeoff_mode": takeoff_mode,
-        "avoid_limit_area": avoid_limit_area, "roof": roof, "name": name,
+        "avoid_limit_area": avoid_limit_area, "roof": roof, "name": name, "photo_mode": photo_mode,
     }
     return model, settings, body
 
 
-def check_options(placemark, allowed=()):
+def check_options(placemark, allowed=(), photo_modes=("distance",)):
     """Refuses the Pilot 2 options of an area, linear or slope mission that the planner cannot fly (but the `allowed`
-    ones)"""
+    ones), and photo modes other than `photo_modes`; returns the photo mode"""
     if is_on(placemark, "smartObliqueEnable"):
         raise KmzImportError("This is a Smart Oblique mission: the planner cannot fly Smart Oblique yet. Export the "
                              "area without Smart Oblique in Pilot 2 to import it")
     for tag, label in UNSUPPORTED_OPTIONS:
         if tag not in allowed and is_on(placemark, tag):
             raise KmzImportError("The mission uses Pilot 2's %s option, which the planner cannot fly" % label)
-    if text(placemark, "shootType", "distance") != "distance":
-        raise KmzImportError("The mission takes photos every so many seconds: the planner only takes them every so many meters")
+    photo_mode = text(placemark, "shootType", "distance")
+    if photo_mode not in photo_modes:
+        if photo_mode == "time":
+            raise KmzImportError("The mission takes photos every so many seconds: the planner takes them every so many "
+                                 "meters in this route type")
+        raise KmzImportError("The mission's photo mode (%s) is not one the planner offers" % photo_mode)
+    return photo_mode
 
 
 def dsm_file(folder, names):
@@ -506,7 +512,7 @@ def read_kmz_route(data, name, template=None):
         raise KmzImportError("The mission has no area")
     if template_type == "mapping2d" and is_on(placemark, "facadeWaylineEnable"):
         return read_slope_route(config, folder, placemark, name)
-    check_options(placemark)
+    photo_mode = check_options(placemark, photo_modes=wpml.PHOTO_MODES)
     height_mode, altitude_mode, surface_follow = read_height_mode(root, names, folder)
     lenses, model = read_lenses(config, folder)
 
@@ -516,13 +522,22 @@ def read_kmz_route(data, name, template=None):
 
     values = read_values(config, folder, placemark)
     height = values["globalShootHeight"]
-    if altitude_mode != "asl":
-        # Pilot 2 measures the height from a ground height it keeps for the area, and flies the difference from the
-        # takeoff point's: the planner flies the height itself
+    ground_offset = 0.0
+    if altitude_mode == "alt":
+        # Above the takeoff point, Pilot 2 and FlightHub fly the height above a ground height they keep for the area
+        # (FlightHub's Terrain Altitude Relative to Takeoff Point): the planner's ground offset, kept to the micrometre
+        # of the flown height (the height is the form's)
+        ground_offset = float(altitude_text(number(placemark, "height", height) - float(form_number(height))))
+        if not -wpml.MAX_GROUND_OFFSET <= ground_offset <= wpml.MAX_GROUND_OFFSET:
+            raise KmzImportError("The area's ground is %g m from the takeoff point: the planner keeps it within %g m"
+                                 % (ground_offset, wpml.MAX_GROUND_OFFSET))
+    elif altitude_mode != "asl":
+        # Above the ground, the height is the height itself
         flown = number(placemark, "height", height)
         if abs(flown - height) > 0.001:
-            raise KmzImportError("The mission flies %g m above the takeoff point for a height of %g m: Pilot 2 measured "
-                                 "it from a ground height for the area, which the planner does not keep" % (flown, height))
+            raise KmzImportError("The mission flies %g m above the ground for a height of %g m: Pilot 2 measured it "
+                                 "from a ground height for the area, which the planner keeps only above the takeoff point"
+                                 % (flown, height))
     margin = number(placemark, "margin", 0.0)
     if margin < 0:
         raise KmzImportError("The margin (%g) must be 0 or more" % margin)
@@ -558,12 +573,12 @@ def read_kmz_route(data, name, template=None):
         "speed": form_number(speed), "altitude_mode": altitude_mode, "takeoff_mode": takeoff_mode,
         "takeoff_security_height": form_number(values["takeOffSecurityHeight"]), "rth_height": form_number(values["globalRTHHeight"]),
         "transitional_speed": form_number(transitional_speed), "elevation_optimize": "true" if elevation_optimize else "false",
-        "avoid_limit_area": "true" if avoid_limit_area else "false", "photo_mode": "distance",
+        "avoid_limit_area": "true" if avoid_limit_area else "false", "photo_mode": photo_mode,
         "takeoff_altitude": altitude_text(takeoff_altitude), "finish_action": finish_action, "exit_on_rc_lost": exit_on_rc_lost,
         "collection_mode": collection_mode, "gimbal_pitch": blank(gimbal_pitch), "inclined_overlap_h": blank(inclined_overlap_h),
         "inclined_overlap_w": blank(inclined_overlap_w), "inclined_speed": blank(inclined_speed),
         "takeoff_ellipsoidal_height": altitude_text(ellipsoidal), "surface_follow": surface_follow or "realtime",
-        "polygon": polygon, "takeoff": takeoff, "route_start": None,
+        "polygon": polygon, "takeoff": takeoff, "route_start": None, "ground_offset": altitude_text(ground_offset),
     }
 
     # What the planner sends for that form (requestBody): its numbers are those of the form's text
@@ -581,8 +596,9 @@ def read_kmz_route(data, name, template=None):
         "finish_action": finish_action, "exit_on_rc_lost": exit_on_rc_lost,
         "takeoff_ref_point": None if takeoff is None or takeoff_altitude is None else [takeoff[0], takeoff[1], n("takeoff_altitude")],
         "transitional_speed": n("transitional_speed"), "takeoff_mode": takeoff_mode, "elevation_optimize": elevation_optimize,
-        "avoid_limit_area": avoid_limit_area, "photo_mode": "distance", "route_start": None, "name": name,
+        "avoid_limit_area": avoid_limit_area, "photo_mode": photo_mode, "route_start": None, "name": name,
         "collection_mode": collection_mode, "route_type": "area", "surface_follow": settings["surface_follow"],
+        "ground_offset": n("ground_offset"),
     }
     if altitude_mode == "asl":
         body["takeoff_ellipsoidal_height"] = n("takeoff_ellipsoidal_height")
@@ -616,7 +632,7 @@ def read_linear_route(root, names, config, folder, name):
     placemark = folder.find(wpml.k("Placemark"))
     if placemark is None:
         raise KmzImportError("The mission has no center line")
-    check_options(placemark)
+    photo_mode = check_options(placemark, photo_modes=wpml.PHOTO_MODES)
     if is_on(placemark, "includeCenterEnable"):
         raise KmzImportError("The mission uses Pilot 2's option to include the center line, which the planner cannot fly")
     height_mode, altitude_mode, surface_follow = read_height_mode(root, names, folder)
@@ -657,7 +673,7 @@ def read_linear_route(root, names, config, folder, name):
         "finish_action": finish_action, "exit_on_rc_lost": exit_on_rc_lost,
         "takeoff_ellipsoidal_height": altitude_text(ellipsoidal), "left_extend": form_number(left_extend),
         "right_extend": form_number(right_extend), "single_line": "true" if single_line else "false",
-        "surface_follow": surface_follow or "realtime", "line": line, "takeoff": takeoff,
+        "surface_follow": surface_follow or "realtime", "line": line, "takeoff": takeoff, "photo_mode": photo_mode,
     }
 
     def n(key):
@@ -672,6 +688,7 @@ def read_linear_route(root, names, config, folder, name):
         "takeoff_ref_point": None if takeoff is None or takeoff_altitude is None else [takeoff[0], takeoff[1], n("takeoff_altitude")],
         "transitional_speed": n("transitional_speed"), "takeoff_mode": takeoff_mode, "elevation_optimize": elevation_optimize,
         "avoid_limit_area": avoid_limit_area, "name": name, "surface_follow": settings["surface_follow"],
+        "photo_mode": photo_mode,
     }
     if altitude_mode == "asl":
         body["takeoff_ellipsoidal_height"] = n("takeoff_ellipsoidal_height")

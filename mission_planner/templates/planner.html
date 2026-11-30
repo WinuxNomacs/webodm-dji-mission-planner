@@ -104,7 +104,7 @@
                     <label class="mp-chip"{% if "ir" not in drone.cameras %} hidden{% endif %}><input type="checkbox" id="mp-lens-ir" name="lens_ir" checked> IR</label>
                 </div>
                 {% if "ir" in drone.cameras %}
-                <p class="help-block">{{ drone.name|default:route.model }}. With both, the thermal camera's smaller view sets the spacing. Thermal alone cannot be exported yet.</p>
+                <p class="help-block">{{ drone.name|default:route.model }}. With both, the thermal camera's smaller view sets the spacing.</p>
                 {% else %}
                 <p class="help-block">{{ drone.name|default:route.model }}: the wide camera only.</p>
                 {% endif %}
@@ -216,6 +216,13 @@
                     <label for="mp-height" id="mp-height-label">Height above the ground (m)</label>
                     <input type="number" step="any" class="form-control input-sm" id="mp-height" name="height">
                 </div>
+                {% if route.route_type == "area" %}
+                <div class="form-group" id="mp-ground-offset-row" hidden>
+                    <label for="mp-ground-offset" id="mp-ground-offset-label">Ground relative to the takeoff point (m)</label>
+                    <input type="number" step="any" class="form-control input-sm" id="mp-ground-offset" name="ground_offset" placeholder="0: level with it">
+                    <p class="help-block">How far the area's ground is above the takeoff point (negative: below), as FlightHub 2's Terrain Altitude Relative to Takeoff Point. The photos are planned for the height above that ground; the aircraft flies that much higher above the takeoff point.</p>
+                </div>
+                {% endif %}
                 <div id="mp-terrain-row">
                     <input type="hidden" id="mp-surface-follow" name="surface_follow" value="realtime">
                     <div class="mp-segmented" id="mp-surface-follow-row">
@@ -301,13 +308,19 @@
                     <label for="mp-margin" id="mp-margin-label">Margin (m)</label>
                     <input type="number" step="any" class="form-control input-sm" id="mp-margin" name="margin">
                 </div>
+                {% endif %}
+                {% if drone.app != "djifly" %}
                 <div class="form-group">
                     <label for="mp-photo-mode">Photo mode</label>
                     <select class="form-control input-sm" id="mp-photo-mode" name="photo_mode">
                         <option value="distance">Distance interval shot</option>
-                        <option value="time" disabled>Time interval shot (needs a Pilot 2 or FlightHub file to copy)</option>
+                        <option value="time">Timed interval shot</option>
                     </select>
+                    <p class="help-block" id="mp-photo-interval" hidden></p>
+                    {% if route.route_type != "area" %}<p class="help-block">Timed photos here are written as an area route's: no DJI file of this route type with them has been checked.</p>{% endif %}
                 </div>
+                {% endif %}
+                {% if route.route_type == "area" %}
                 <div class="form-group">
                     <button type="button" class="btn btn-default btn-sm" id="mp-start-button"><i class="fa fa-play"></i> <span id="mp-start-text">Set route start point</span></button>
                 </div>

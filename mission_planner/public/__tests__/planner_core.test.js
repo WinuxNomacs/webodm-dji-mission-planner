@@ -110,9 +110,23 @@ describe("parseForm", () => {
         ["safe", "direct"].forEach(m => expect(Core.parseForm(form({takeoff_mode: m})).values.takeoff_mode).toBe(m));
     });
 
-    it("says photos every so many seconds are not available yet", () => {
-        expect(Core.parseForm(form({photo_mode: "time"})).errors.photo_mode).toContain("not available yet");
-        expect(Core.parseForm(form({photo_mode: "distance"})).ok).toBe(true);
+    it("accepts photos every so many meters or seconds", () => {
+        ["distance", "time"].forEach(m => expect(Core.parseForm(form({photo_mode: m})).values.photo_mode).toBe(m));
+        expect(Core.parseForm(form({photo_mode: "burst"})).errors.photo_mode).toContain("meters or seconds");
+    });
+
+    it("takes the area's ground over the takeoff point in ALT only, blank as level", () => {
+        expect(Core.parseForm(form({altitude_mode: "alt", ground_offset: "8.8"})).values.ground_offset).toBe(8.8);
+        expect(Core.parseForm(form({altitude_mode: "alt", ground_offset: ""})).values.ground_offset).toBe(0);
+        expect(Core.parseForm(form({altitude_mode: "alt", ground_offset: "-600"})).errors.ground_offset).toContain("between -500 and 500");
+        expect(Core.parseForm(form({altitude_mode: "agl", ground_offset: "8.8"})).values).not.toHaveProperty("ground_offset");
+        const area = [[-85.02, 42.1], [-85.019, 42.1], [-85.019, 42.101]];
+        expect(Core.requestBody(area, form({altitude_mode: "alt", ground_offset: "8.8"}), null).ground_offset).toBe(8.8);
+        expect(Core.requestBody(area, form({altitude_mode: "agl", ground_offset: "8.8"}), null)).not.toHaveProperty("ground_offset");
+    });
+
+    it("accepts the thermal camera alone", () => {
+        expect(Core.parseForm(form({lens_visible: "false", lens_ir: "true"})).values.cameras).toEqual(["ir"]);
     });
 
     it("limits the takeoff speed", () => {
@@ -349,6 +363,21 @@ describe("words", () => {
         expect(byLabel["Flight"]).toBe("304 m, 38 s");
         expect(byLabel["Pixel size, wide camera"]).toBe("1.3 cm");
         expect(byLabel["Pixel size, thermal camera"]).toBe("10 cm");
+    });
+
+    it("gives timed photos in seconds, with their spacing", () => {
+        const base = {lines: 1, spacing: 1, interval: 2.2496, photos: 1, speed: 2.3, max_speed: 1.8, distance: 1, duration: 1, photo_seconds: 0.97808};
+        const every = s => Core.summaryRows(s).filter(r => r.label === "A photo every")[0].value;
+        expect(every(Object.assign({photo_mode: "time"}, base))).toBe("0.98 s (2.25 m)");
+        expect(every(Object.assign({photo_mode: "distance"}, base))).toBe("2.25 m");
+    });
+
+    it("says the seconds between timed photos beside the photo mode, with the oblique passes'", () => {
+        expect(Core.photoIntervalText({photo_mode: "time", photo_seconds: 0.97808})).toBe("A photo every 0.98 s: the photo spacing at the speed.");
+        expect(Core.photoIntervalText({photo_mode: "time", photo_seconds: 0.97808, oblique: {photo_seconds: 1.4}}))
+            .toBe("A photo every 0.98 s (oblique passes: 1.4 s): the photo spacing at the speed.");
+        expect(Core.photoIntervalText({photo_mode: "distance", photo_seconds: 0.97808})).toBe("");
+        expect(Core.photoIntervalText(null)).toBe("");
     });
 
     it("shows fine pixel sizes with more digits", () => {
@@ -687,11 +716,14 @@ describe("linear routes", () => {
         const r = Core.parseLinearForm(Core.LINEAR_DEFAULTS);
         expect(r.ok).toBe(true);
         expect(r.values).toMatchObject({left_extend: 50, right_extend: 50, single_line: false, height: 50, name: "luxodm-linear"});
-        ["direction", "margin", "photo_mode", "collection_mode", "gimbal_pitch"].forEach(k => expect(r.values).not.toHaveProperty(k));
+        ["direction", "margin", "collection_mode", "gimbal_pitch", "ground_offset"].forEach(k => expect(r.values).not.toHaveProperty(k));
+        expect(r.values.photo_mode).toBe("distance");
     });
 
-    it("ignores an oblique collection or a timed photo mode left in the form", () => {
-        expect(Core.parseLinearForm(linearForm({collection_mode: "oblique", photo_mode: "time", altitude_mode: "agl"})).ok).toBe(true);
+    it("ignores an oblique collection left in the form, and keeps a timed photo mode", () => {
+        const r = Core.parseLinearForm(linearForm({collection_mode: "oblique", photo_mode: "time", altitude_mode: "agl"}));
+        expect(r.ok).toBe(true);
+        expect(r.values.photo_mode).toBe("time");
     });
 
     it("needs widths of 0 or more that add up to a strip", () => {
@@ -983,8 +1015,9 @@ describe("slope routes", () => {
         const r = Core.parseSlopeForm(slopeForm({altitude_mode: "face"}));
         expect(r.ok).toBe(true);
         expect(r.values).toMatchObject({height: 30, overlap_w: 80, cameras: ["visable", "ir"]});
-        ["direction", "margin", "photo_mode", "collection_mode", "height_mode", "elevation_optimize", "surface_follow"]
+        ["direction", "margin", "collection_mode", "height_mode", "elevation_optimize", "surface_follow", "ground_offset"]
             .forEach(k => expect(r.values[k]).toBeUndefined());
+        expect(Core.parseSlopeForm(slopeForm({photo_mode: "time"})).values.photo_mode).toBe("time");      // as an area's
         expect(Core.parseSlopeForm(slopeForm({height: "1"})).errors.height).toBe("The distance from the face must be between 2 and 500 m");
         expect(Core.parseSlopeForm(slopeForm({takeoff_altitude: "x"})).errors.takeoff_altitude).toBe("The ground height at the takeoff point must be a number of meters");
     });

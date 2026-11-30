@@ -26,7 +26,7 @@ from app.models import Project, Task
 from .. import routes
 from app.plugins import disable_plugin, enable_plugin
 from app.tests.classes import BootTestCase
-from .test_mission_kmz_import import edited, element, files, sample
+from .test_mission_kmz_import import edited, element, files, sample, timed_photos
 from .test_mission_slope import NS, NOW, dsm_extent, tags, value
 
 API = "/api/plugins/mission_planner/"
@@ -305,12 +305,22 @@ class TestGeometricImport(SimpleTestCase):
                               roof=False))
         self.assertEqual(files(exported(read_kmz_route(walls, "luxodm-geometric")[2])), files(walls))
 
+    def test_timed_photos_are_a_time_lapse_round_the_walls_the_roof_keeping_smart_oblique(self):
+        b = body(outline=[[round(c[0], 9), round(c[1], 9)] for c in OUTLINE], base=214.5, top=219, height=7, photo_mode="time")
+        data = exported(b)
+        p = geometric.plan(mission_planner_api.parse_geometric_settings(b))
+        self.assertEqual(timed_photos(data), ("time", [p.interval / 0.7], 1, 0))
+        self.assertIn(">startSmartOblique<", files(data)["wpmz/waylines.wpml"].decode())
+        model, settings, again = read_kmz_route(data, "luxodm-geometric")
+        self.assertEqual(settings["photo_mode"], "time")
+        self.assertEqual(files(exported(again)), files(data))
+
     def test_what_the_planner_cannot_fly_is_refused(self):
         data = exported(body())
         for replacement, reason in ((element("heightMode", "relativeToStartPoint"), "above sea level"),
                                     (element("trajectoryType", "vert"), "up and down"),
                                     (element("startPositionType", "bottom"), "bottom"),
-                                    (element("shootType", "time"), "seconds"),
+                                    (element("shootType", "burst"), r"photo mode \(burst\)"),
                                     (element("height", 0), "height must be between"),
                                     (element("globalShootHeight", 600), "between 2 and 500")):
             with self.subTest(reason):

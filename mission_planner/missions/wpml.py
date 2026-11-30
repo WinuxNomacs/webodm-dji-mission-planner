@@ -51,11 +51,17 @@ RC_LOST = ("goContinue", "executeLostAction")
 # straight there ("Direct Ascent"). The values are those of DJI's WPML reference; Pilot 2's files were seen with "safely".
 TAKEOFF_MODES = {"safe": "safely", "direct": "pointToPoint"}
 
-# Photos every so many meters. Photos every so many seconds (WPML: multipleTiming) has been seen only in a waypoint
-# route (m4t-test-poi-waypoint.kmz, written by waypoints.py), not in an area mission.
-PHOTO_MODES = ("distance",)
+# Photos every so many meters, or every so many seconds (FlightHub 2's "Timed Interval Shot": m4t-timed-*.kmz). A
+# timed pass shoots a time lapse at the pass's photo spacing over its speed (photo_seconds); FlightHub works the
+# interval out itself (it cannot be typed), and so does the planner. Only area missions were seen timed: linear, slope
+# and geometric routes write theirs the same way (start_time_lapse), unchecked against a DJI file.
+PHOTO_MODES = ("distance", "time")
+# The parameter of the multipleTiming group of a timed pass (a gimbal rotation every so often), the same in every
+# FlightHub file whatever the interval, overlap, cameras or speed
+GIMBAL_TIMING = 2
 
 MAX_SPEED = 15.0      # m/s, the mission's global transitional speed in Pilot 2's exports
+MAX_GROUND_OFFSET = 500.0     # m, the area's ground above or below the takeoff point (ALT)
 
 GEOD = Geod(ellps="WGS84")
 
@@ -64,7 +70,7 @@ Settings = namedtuple("Settings", "polygon direction height cameras overlap_h ov
                                   "takeoff_ellipsoidal_height transitional_speed author takeoff_mode elevation_optimize "
                                   "avoid_limit_area photo_mode route_start model "
                                   "collection_mode gimbal_pitch inclined_overlap_h inclined_overlap_w inclined_speed "
-                                  "surface_follow")
+                                  "surface_follow ground_offset")
 
 
 def settings(polygon, direction, height, cameras, overlap_h, overlap_w, margin=0.0, speed=None,
@@ -73,7 +79,7 @@ def settings(polygon, direction, height, cameras, overlap_h, overlap_w, margin=0
              takeoff_ellipsoidal_height=None, transitional_speed=15.0,
              author=None, takeoff_mode="safe", elevation_optimize=True, avoid_limit_area=False, photo_mode="distance",
              route_start=None, collection_mode="ortho", gimbal_pitch=None, inclined_overlap_h=None,
-             inclined_overlap_w=None, inclined_speed=None, model="m4t", surface_follow=None):
+             inclined_overlap_w=None, inclined_speed=None, model="m4t", surface_follow=None, ground_offset=0.0):
     """
     The settings of the mission, checked.
 
@@ -91,7 +97,8 @@ def settings(polygon, direction, height, cameras, overlap_h, overlap_w, margin=0
     :param takeoff_mode: "safe" (up to the takeoff security height first) or "direct" (straight to the first waypoint)
     :param elevation_optimize: Pilot 2's "Elevation Optimization" (written to the template)
     :param avoid_limit_area: FlightHub's "Custom GEO Zone Obstacle Bypassing" (WPML waylineAvoidLimitAreaMode)
-    :param photo_mode: "distance": a photo every so many meters ("time" is not supported yet)
+    :param photo_mode: "distance": a photo every so many meters; "time": every so many seconds, the time the photo
+        spacing takes at the pass's speed (photo_seconds)
     :param route_start: (lon, lat) where the route should begin: the waypoints start at the nearest end of a line. Pilot 2
         and FlightHub may plan the route again from the area when they open the mission, and then choose their own start.
     :param collection_mode: "ortho" (straight down) or "oblique" (also flies 4 tilted passes - see OBLIQUE_HEADINGS).
@@ -107,13 +114,12 @@ def settings(polygon, direction, height, cameras, overlap_h, overlap_w, margin=0
     :param surface_follow: in AGL, "realtime" (the aircraft follows the ground it sees) or "dsm" (heights over an
         embedded DSM: build_kmz needs the terrain). Oblique AGL is always "dsm"; other height modes ignore it.
         None: "realtime" where the model has it (drones.json realtime_follow), else "dsm".
+    :param ground_offset: in ALT (relativeToStartPoint), meters the area's ground is above the takeoff point (below
+        when negative): the photos are planned for `height` above that ground and flown `height + ground_offset` above
+        the takeoff point (FlightHub 2's "Terrain Altitude Relative to Takeoff Point"). 0 in the other height modes.
     """
     check_choices(model, takeoff_mode, finish_action, exit_on_rc_lost)
-    if photo_mode == "time":
-        raise ExportError("Photos every so many seconds cannot be exported yet: none has been checked against a Pilot 2 or "
-                          "FlightHub file. Use photos every so many meters")
-    if not known(photo_mode, PHOTO_MODES):
-        raise ExportError("Unknown photo mode %r" % (photo_mode,))
+    check_photo_mode(photo_mode)
     for name, value in (("elevation optimization", elevation_optimize), ("geo zone bypassing", avoid_limit_area)):
         if not isinstance(value, bool):
             raise ExportError("The %s must be on or off" % name)
@@ -127,6 +133,11 @@ def settings(polygon, direction, height, cameras, overlap_h, overlap_w, margin=0
     elif takeoff_ellipsoidal_height is not None:
         raise ExportError("The ellipsoidal ground height only applies when height_mode is \"EGM96\"")
     check_flight(takeoff_security_height, rth_height, speed, transitional_speed, takeoff_ref_point)
+    if not (is_number(ground_offset) and -MAX_GROUND_OFFSET <= ground_offset <= MAX_GROUND_OFFSET):
+        raise ExportError("The ground relative to the takeoff point must be between -%g and %g meters"
+                          % (MAX_GROUND_OFFSET, MAX_GROUND_OFFSET))
+    if ground_offset and height_mode != "relativeToStartPoint":
+        raise ExportError("The ground relative to the takeoff point only applies to heights above the takeoff point")
     if route_start is not None and (len(route_start) != 2 or not all(is_number(v) for v in route_start)):
         raise ExportError("The route start is (longitude, latitude)")
 
@@ -158,7 +169,7 @@ def settings(polygon, direction, height, cameras, overlap_h, overlap_w, margin=0
                     inclined_overlap_h=float(overlap_h if inclined_overlap_h is None else inclined_overlap_h) if collection_mode == "oblique" else None,
                     inclined_overlap_w=float(overlap_w if inclined_overlap_w is None else inclined_overlap_w) if collection_mode == "oblique" else None,
                     inclined_speed=None if inclined_speed is None else float(inclined_speed), model=model,
-                    surface_follow=surface_follow)
+                    surface_follow=surface_follow, ground_offset=float(ground_offset))
 
 
 class ExportError(ValueError):
@@ -326,6 +337,12 @@ def lens_index(s):
     return ",".join(c.lens or c.key for c in s.cameras)
 
 
+def flown_height(s):
+    """The height the aircraft flies above its reference: in ALT, above the takeoff point, the height above the area's
+    ground plus that ground's height over the takeoff point (settings' ground_offset); else the height"""
+    return s.height + (getattr(s, "ground_offset", 0.0) if s.height_mode == "relativeToStartPoint" else 0.0)
+
+
 def asl_heights(s):
     """(height, ellipsoidHeight) for EGM96 mode: the mission's flat target altitude above sea level, and its
     WGS84-ellipsoidal equivalent (what the aircraft actually flies - see wayline_folder). Matches Pilot 2's own
@@ -370,7 +387,7 @@ def template_kml(plan, s, now_ms, dsm=None):
         for tag, value in (("elevationOptimizeEnable", 1 if s.elevation_optimize else 0), ("smartObliqueEnable", 0),
                            ("quickOrthoMappingEnable", 0), ("facadeWaylineEnable", 0), ("isLookAtSceneSet", 0)):
             add(placemark, tag, value)
-    for tag, value in (("shootType", "distance"), ("direction", s.direction), ("margin", s.margin)):
+    for tag, value in (("shootType", s.photo_mode), ("direction", s.direction), ("margin", s.margin)):
         add(placemark, tag, value)
     if oblique:
         add(placemark, "inclinedFlightSpeed", inclined_speed_of(plan, s))
@@ -387,7 +404,7 @@ def template_kml(plan, s, now_ms, dsm=None):
     corners = list(s.polygon) + [s.polygon[0]]
     ET.SubElement(ring, k("coordinates")).text = "\n" + "\n".join(
         "                %s,%s,0" % (coordinate(lon), coordinate(lat)) for lon, lat, *_ in corners) + "\n              "
-    height, ellipsoid_height = asl_heights(s) if s.height_mode == "EGM96" else (s.height, s.height)
+    height, ellipsoid_height = asl_heights(s) if s.height_mode == "EGM96" else (flown_height(s), flown_height(s))
     add(placemark, "ellipsoidHeight", ellipsoid_height)
     add(placemark, "height", height)
 
@@ -440,14 +457,19 @@ def check_flight(takeoff_security_height, rth_height, speed, transitional_speed,
         raise ExportError("The takeoff point is (latitude, longitude, altitude)")
 
 
+def check_photo_mode(photo_mode):
+    if not known(photo_mode, PHOTO_MODES):
+        raise ExportError("Unknown photo mode %r" % (photo_mode,))
+
+
 def check_cameras(model, cameras, optional=False):
-    """The cameras are the model's, in a combination Pilot 2's files were checked with; none at all passes when
+    """The cameras are the model's, in a combination it offers (drones.json payload_sub); none at all passes when
     optional (the route's own check then asks for one)"""
     if any(CAMERAS_BY_MODEL[model].get(c.key) != c for c in cameras):
         raise ExportError("The cameras %s are not those of the %s" % (", ".join(sorted(c.label for c in cameras)), AIRCRAFT[model].name))
     if (cameras or not optional) and frozenset(c.key for c in cameras) not in AIRCRAFT[model].payload_sub:
-        raise ExportError("The cameras %s cannot be exported yet: only the wide camera, or the thermal and wide cameras "
-                          "together, have been checked against Pilot 2" % ", ".join(sorted(c.label for c in cameras)))
+        raise ExportError("The cameras %s are not a choice the %s offers"
+                          % (", ".join(sorted(c.label for c in cameras)), AIRCRAFT[model].name))
 
 
 def auto_speed(max_speed):
@@ -478,16 +500,22 @@ def inclined_speed_of(plan, s):
     return auto_speed(plan.oblique[0].max_speed)
 
 
-def gimbal_rotate(parent, action_id, pitch=-90):
+def photo_seconds(p, speed):
+    """The seconds between photos of a pass with timed photos: its photo spacing at its speed"""
+    return p.interval / speed
+
+
+def gimbal_rotate(parent, action_id, pitch=-90, yaw=True):
     """The gimbal is set to `pitch` degrees from straight down (-90), in the direction of the aircraft. Nadir
-    passes and oblique passes both use this, the only difference is the pitch."""
+    passes and oblique passes both use this, the only difference is the pitch. A timed pass's photo groups turn
+    the yaw rotation off (yaw=False), as FlightHub writes them."""
     action = add(parent, "action")
     add(action, "actionId", action_id)
     add(action, "actionActuatorFunc", "gimbalRotate")
     param = add(action, "actionActuatorFuncParam")
     for tag, value in (("gimbalHeadingYawBase", "aircraft"), ("gimbalRotateMode", "absoluteAngle"),
                        ("gimbalPitchRotateEnable", 1), ("gimbalPitchRotateAngle", pitch), ("gimbalRollRotateEnable", 0),
-                       ("gimbalRollRotateAngle", 0), ("gimbalYawRotateEnable", 1), ("gimbalYawRotateAngle", 0),
+                       ("gimbalRollRotateAngle", 0), ("gimbalYawRotateEnable", 1 if yaw else 0), ("gimbalYawRotateAngle", 0),
                        ("gimbalRotateTimeEnable", 0), ("gimbalRotateTime", 10), ("payloadPositionIndex", 0)):
         add(param, tag, value)
 
@@ -526,6 +554,25 @@ def action_group(placemark, group_id, first, last, trigger, trigger_param=None):
     return group
 
 
+def start_time_lapse(placemark, s, lock_id, timing_id, first, last, seconds, pitch):
+    """Timed photos from point `first` to point `last` (photo_mode "time"), as FlightHub 2 and Pilot 2 write an area
+    pass's (m4t-timed-*.kmz): the gimbal locked at `pitch` with a time lapse every `seconds`, and a multipleTiming group
+    turning it back there. Ended by stop_time_lapse."""
+    group = action_group(placemark, lock_id, first, last, "betweenAdjacentPoints")
+    simple_action(group, 0, "gimbalAngleLock", payloadPositionIndex=0)
+    gimbal_rotate(group, 1, pitch, yaw=False)
+    simple_action(group, 2, "startTimeLapse", payloadPositionIndex=0, useGlobalPayloadLensIndex=0,
+                  payloadLensIndex=lens_index(s), minShootInterval=seconds)
+    group = action_group(placemark, timing_id, first, last, "multipleTiming", GIMBAL_TIMING)
+    gimbal_rotate(group, 0, pitch, yaw=False)
+
+
+def stop_time_lapse(placemark, s, group_id, i):
+    group = action_group(placemark, group_id, i, i, "reachPoint")
+    simple_action(group, 0, "stopTimeLapse", payloadPositionIndex=0, payloadLensIndex=lens_index(s))
+    simple_action(group, 1, "gimbalAngleUnlock")
+
+
 def signed_degrees(angle):
     """A bearing normalized to (-180, 180], the range GEOD.inv returns and Pilot 2's own files use"""
     return ((angle + 180.0) % 360.0) - 180.0
@@ -558,7 +605,7 @@ def wayline_folder(document, wayline_id, plan, speed, s, pitch, fixed_heading, h
     start_action_group(folder, pitch)
     add(folder, "realTimeFollowSurfaceByFov", 0)
 
-    execute_height = asl_heights(s)[1] if s.height_mode == "EGM96" else s.height
+    execute_height = asl_heights(s)[1] if s.height_mode == "EGM96" else flown_height(s)
 
     points = plan.waypoints
     last = len(points) - 1
@@ -592,16 +639,20 @@ def wayline_folder(document, wayline_id, plan, speed, s, pitch, fixed_heading, h
         add(turn, "waypointTurnDampingDist", 0 if stops else round(plan.spacing / 3.0, 9))
         add(placemark, "useStraightLine", 1)
 
-        if i == 0:
-            # One continuous run of photos over the whole pass: keep the gimbal angle, take a photo every
-            # `interval` meters, and stop at the last waypoint
+        # One continuous run of photos over the whole pass: keep the gimbal angle, take a photo every `interval`
+        # meters (or the seconds that takes: a time lapse), and stop at the last waypoint
+        if i == 0 and s.photo_mode == "time":
+            start_time_lapse(placemark, s, 0, 1, 0, last, photo_seconds(plan, speed), pitch)
+        elif i == 0:
             group = action_group(placemark, 0, 0, last, "betweenAdjacentPoints")
             simple_action(group, 0, "gimbalAngleLock", payloadPositionIndex=0)
             group = action_group(placemark, 1, 0, last, "multipleDistance", plan.interval)
             gimbal_rotate(group, 0, pitch)
             simple_action(group, 1, "startContinuousShooting", payloadPositionIndex=0, useGlobalPayloadLensIndex=0,
                           payloadLensIndex=lens_index(s))
-        if i == last:
+        if i == last and s.photo_mode == "time":
+            stop_time_lapse(placemark, s, 2, last)
+        elif i == last:
             group = action_group(placemark, 2, last, last, "reachPoint")
             simple_action(group, 0, "stopContinuousShooting", payloadPositionIndex=0, payloadLensIndex=lens_index(s))
             simple_action(group, 1, "gimbalAngleUnlock")
@@ -651,8 +702,8 @@ def mission_warnings(plan, s):
     elif s.height_mode == "EGM96":
         warnings.append("The height is measured above sea level, from public elevation data that can differ from "
                         "the real ground by a few meters: check the height before flying")
-    if s.rth_height < s.height + 10:
-        warnings.append("The return height (%g m) is not well above the flight height (%g m)" % (s.rth_height, s.height))
+    if s.rth_height < flown_height(s) + 10:
+        warnings.append("The return height (%g m) is not well above the flight height (%g m)" % (s.rth_height, flown_height(s)))
     return warnings
 
 

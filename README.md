@@ -42,6 +42,9 @@ DJI Fly drones (missions for the DJI Fly app):
 The M300 and M350 are chosen together with their payload (one entry per payload on the main gimbal). Their missions
 name the wide camera `wide`, as DJI's specification lists their lenses, where the Matrice 4 series writes `visable`.
 
+The thermal camera can be chosen alone on every drone that has one. Only the Matrice 4T's was checked against a
+file (FlightHub 2's); the other drones are assumed to write it the same way.
+
 Only the Matrice 4T and 4E files have been checked against files from Pilot 2. The other drones' numbers come from
 DJI's WPML specification, its product support list and spec pages (`mission_planner/drones.json` says where each
 comes from); no file from their apps was at hand. Each drone is offered only the route types, and the real-time
@@ -79,13 +82,22 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
 
 - **Routes**, kept per user, each with its own editor on a map with the instance's basemaps:
   - **Area**: draw an area; set the overlaps and the height (or the ground sample distance); nadir or oblique
-    (Smart Oblique) photos.
+    (Smart Oblique) photos, taken every so many meters or every so many seconds (Advanced settings > Photo mode,
+    "Timed interval shot"). The seconds are worked out, as in FlightHub 2, from the photo spacing and the speed, and
+    shown under Photo mode; they cannot be typed. A timed mission shoots a time lapse over each pass, as FlightHub 2
+    and Pilot 2 write it. Oblique passes keep the planner's own spacing for the tilted view, where FlightHub 2 times
+    them as straight-down ones. Linear, slope and geometric routes (round the walls; the roof keeps Smart Oblique)
+    offer timed photos too, written as an area's: no DJI file of those route types with them has been checked. DJI Fly
+    missions take their photos at points and have no photo mode.
   - **Linear**: a corridor along a line.
   - **Waypoint**: points clicked on the map (with "Add points"), the aircraft or camera turned toward a point of interest if wanted.
   - **Slope**: a steep face (an embankment, a dam, a quarry wall) mapped square-on in level lines.
   - **Geometric**: a building or other block mapped all round in level loops, its roof too.
 - **Heights:** above the takeoff point, above sea level, or above the ground (the aircraft follows the terrain,
-  embedded in the mission as Pilot 2's own exports do). Above sea level (ASL) needs the ground height at the takeoff
+  embedded in the mission as Pilot 2's own exports do). Above the takeoff point (ALT), an area route can say how far
+  its ground is above or below the takeoff point ("Ground relative to the takeoff point", FlightHub 2's Terrain
+  Altitude Relative to Takeoff Point): the photos are planned for the height above that ground, and the aircraft flies
+  that much higher (or lower) above the takeoff point. Pilot 2 and FlightHub 2 missions that set it import with it. Above sea level (ASL) needs the ground height at the takeoff
   point: picking ASL, or setting the takeoff point in ASL, fetches it from OpenTopography (one call), and a red hint
   under the takeoff point and the ASL button says what is missing or why the fetch failed. Slope and geometric routes
   can take their heights from the DSM of a task processed in WebODM.

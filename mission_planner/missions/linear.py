@@ -46,7 +46,7 @@ MAX_POINTS = 500
 Settings = namedtuple("Settings", "line left_extend right_extend single_line height cameras overlap_h overlap_w speed "
                                   "height_mode takeoff_security_height rth_height finish_action exit_on_rc_lost "
                                   "takeoff_ref_point takeoff_ellipsoidal_height transitional_speed author takeoff_mode "
-                                  "elevation_optimize avoid_limit_area model surface_follow")
+                                  "elevation_optimize avoid_limit_area model surface_follow photo_mode")
 
 Plan = namedtuple("Plan", "lines waypoints stop bend spacing interval max_speed distance duration photos")
 # lines: the lines flown along the strip, [[(lon, lat), ...], ...], in the order flown (the bend pass is not one)
@@ -64,7 +64,7 @@ def settings(line, cameras, left_extend=50.0, right_extend=50.0, single_line=Fal
              overlap_w=70.0, speed=None, height_mode="relativeToStartPoint", takeoff_security_height=20.0,
              rth_height=100.0, finish_action="goHome", exit_on_rc_lost="goContinue", takeoff_ref_point=None,
              takeoff_ellipsoidal_height=None, transitional_speed=15.0, author=None, takeoff_mode="safe",
-             elevation_optimize=True, avoid_limit_area=False, model="m4t", surface_follow=None):
+             elevation_optimize=True, avoid_limit_area=False, model="m4t", surface_follow=None, photo_mode="distance"):
     """
     The settings of the route, checked.
 
@@ -80,6 +80,7 @@ def settings(line, cameras, left_extend=50.0, right_extend=50.0, single_line=Fal
         None: the model's default (wpml.surface_follow_of)
     """
     check_choices(model, takeoff_mode, finish_action, exit_on_rc_lost)
+    wpml.check_photo_mode(photo_mode)
     for name, value in (("elevation optimization", elevation_optimize), ("geo zone bypassing", avoid_limit_area),
                         ("single line", single_line)):
         if not isinstance(value, bool):
@@ -126,7 +127,7 @@ def settings(line, cameras, left_extend=50.0, right_extend=50.0, single_line=Fal
                     takeoff_ellipsoidal_height=None if takeoff_ellipsoidal_height is None else float(takeoff_ellipsoidal_height),
                     transitional_speed=float(transitional_speed), author=author, takeoff_mode=takeoff_mode,
                     elevation_optimize=elevation_optimize, avoid_limit_area=avoid_limit_area, model=model,
-                    surface_follow=surface_follow)
+                    surface_follow=surface_follow, photo_mode=photo_mode)
 
 
 def uses_dsm(s):
@@ -280,7 +281,7 @@ def template_kml(p, s, now_ms, dsm=None):
 
     placemark = ET.SubElement(folder, k("Placemark"))
     for tag, value in (("caliFlightEnable", 0), ("elevationOptimizeEnable", 1 if s.elevation_optimize else 0),
-                       ("quickOrthoMappingEnable", 0), ("shootType", "distance"), ("direction", 0),
+                       ("quickOrthoMappingEnable", 0), ("shootType", s.photo_mode), ("direction", 0),
                        ("singleLineEnable", 1 if s.single_line else 0), ("cuttingDistance", 1000),
                        ("boundaryOptimEnable", 1), ("leftExtend", s.left_extend), ("rightExtend", s.right_extend),
                        ("includeCenterEnable", 0), ("efficiencyFlightModeEnable", 0)):
@@ -372,19 +373,25 @@ def waylines_wpml(p, s, dsm=None):
         add(turn, "waypointTurnDampingDist", 0 if stops else round(min(lengths[i - 1], lengths[i]) / 3.0, 9))
         add(placemark, "useStraightLine", 1)
 
-        if i == 0:
+        timed = s.photo_mode == "time"
+        if i == 0 and timed:
+            wpml.start_time_lapse(placemark, s, 0, 1, 0, lines_end, wpml.photo_seconds(p, speed), -90)
+        elif i == 0:
             lock_gimbal(placemark, 0, 0, lines_end)
             start_shooting(placemark, s, 1, 0, lines_end, p.interval, -90)
         if i == (last if p.stop is None else p.stop):
-            stop_shooting(placemark, s, 2, i)
+            (wpml.stop_time_lapse if timed else stop_shooting)(placemark, s, 2, i)
         if i == p.bend:
             group = action_group(placemark, 3, i, i, "reachPoint")
             wpml.gimbal_rotate(group, 0, BEND_PITCH)
             simple_action(group, 1, "hover", hoverTime=0.5)
-            start_shooting(placemark, s, 4, i, last, p.interval, BEND_PITCH)
-            lock_gimbal(placemark, 5, i, last)
+            if timed:
+                wpml.start_time_lapse(placemark, s, 4, 5, i, last, wpml.photo_seconds(p, speed), BEND_PITCH)
+            else:
+                start_shooting(placemark, s, 4, i, last, p.interval, BEND_PITCH)
+                lock_gimbal(placemark, 5, i, last)
         if p.bend is not None and i == last:
-            stop_shooting(placemark, s, 6, i)
+            (wpml.stop_time_lapse if timed else stop_shooting)(placemark, s, 6, i)
 
         gimbal = add(placemark, "waypointGimbalHeadingParam")
         add(gimbal, "waypointGimbalPitchAngle", 0)

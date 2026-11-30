@@ -73,13 +73,13 @@ class TestSettings(SimpleTestCase):
             make(**kw)
         self.assertIn(message, str(ctx.exception))
 
-    def test_refuses_camera_choices_that_were_never_seen_in_a_pilot_2_file(self):
-        self.check("cannot be exported yet", cameras=[M4T_THERMAL])
-        self.check("cannot be exported yet", cameras=[])
+    def test_refuses_no_camera(self):
+        self.check("are not a choice the Matrice 4T offers", cameras=[])
 
-    def test_accepts_the_camera_choices_that_were(self):
+    def test_accepts_the_wide_camera_the_thermal_camera_or_both(self):
         make(cameras=[M4T_WIDE])
         make(cameras=[M4T_THERMAL, M4T_WIDE])
+        make(cameras=[M4T_THERMAL])
         make(cameras=[M4E_WIDE], model="m4e")
 
     def test_refuses_cameras_that_another_model_carries(self):
@@ -449,10 +449,47 @@ class TestAreaRouteOptions(SimpleTestCase):
             for root in (t, w):
                 self.assertEqual(self.text(root, "k:Document/w:missionConfig/w:waylineAvoidLimitAreaMode"), value)
 
-    def test_photos_every_so_many_meters_is_the_only_photo_mode_that_can_be_exported(self):
-        t, _ = self.documents(photo_mode="distance")
-        self.assertEqual(self.text(t, "k:Document/k:Folder/k:Placemark/w:shootType"), "distance")
-        for bad, message in (("time", "seconds cannot be exported yet"), ("burst", "Unknown photo mode"), (None, "Unknown photo mode")):
+    def test_the_thermal_camera_alone_is_written_as_flighthub_writes_it(self):
+        t, w = self.documents(cameras=[M4T_THERMAL])
+        self.assertEqual(self.text(t, "k:Document/k:Folder/w:payloadParam/w:imageFormat"), "ir")
+        self.assertEqual(self.text(t, "k:Document/w:missionConfig/w:payloadInfo/w:payloadSubEnumValue"), "2")
+        self.assertEqual({e.text for e in w.iter("{%s}payloadLensIndex" % wpml.WPML_NS)}, {"ir"})
+
+    def test_timed_photos_are_a_time_lapse_over_each_pass_at_the_spacing_over_the_speed(self):
+        plan, s = make(photo_mode="time", speed=4.0)
+        _, w = self.documents(photo_mode="time", speed=4.0)
+        W = "{%s}" % wpml.WPML_NS
+        funcs = [a.text for a in w.iter(W + "actionActuatorFunc")]
+        self.assertIn("startTimeLapse", funcs)
+        self.assertIn("stopTimeLapse", funcs)
+        self.assertNotIn("startContinuousShooting", funcs)
+        self.assertEqual([t.text for t in w.iter(W + "actionTriggerType") if t.text.startswith("multiple")], ["multipleTiming"])
+        self.assertEqual(float(next(w.iter(W + "minShootInterval")).text), plan.nadir.interval / 4.0)
+        self.assertEqual(next(w.iter(W + "actionTriggerParam")).text, "2")
+
+    def test_above_the_takeoff_point_the_areas_ground_over_it_raises_the_flight_not_the_photo_spacing(self):
+        level, _ = make(height_mode="relativeToStartPoint")
+        raised, s = make(height_mode="relativeToStartPoint", ground_offset=8.8)
+        self.assertEqual(raised.nadir.interval, level.nadir.interval)          # planned for the height above that ground
+        t, w = self.documents(height_mode="relativeToStartPoint", ground_offset=8.8)
+        self.assertEqual(self.text(t, "k:Document/k:Folder/w:waylineCoordinateSysParam/w:globalShootHeight"), "100.5")
+        self.assertEqual(self.text(t, "k:Document/k:Folder/k:Placemark/w:height"), "109.3")
+        self.assertEqual(self.text(t, "k:Document/k:Folder/k:Placemark/w:ellipsoidHeight"), "109.3")
+        self.assertEqual({e.text for e in w.iter("{%s}executeHeight" % wpml.WPML_NS)}, {"109.3"})
+
+    def test_the_areas_ground_over_the_takeoff_point_is_only_for_heights_above_it_and_within_500_m(self):
+        for kw, message in ((dict(ground_offset=5), "only applies to heights above the takeoff point"),
+                            (dict(height_mode="relativeToStartPoint", ground_offset=501), "between -500 and 500"),
+                            (dict(height_mode="relativeToStartPoint", ground_offset=None), "between -500 and 500")):
+            with self.assertRaises(ExportError) as ctx:
+                make(**kw)
+            self.assertIn(message, str(ctx.exception))
+
+    def test_photos_every_so_many_meters_or_seconds_are_the_photo_modes(self):
+        for mode in ("distance", "time"):
+            t, _ = self.documents(photo_mode=mode)
+            self.assertEqual(self.text(t, "k:Document/k:Folder/k:Placemark/w:shootType"), mode)
+        for bad, message in (("burst", "Unknown photo mode"), (None, "Unknown photo mode")):
             with self.assertRaises(ExportError) as ctx:
                 make(photo_mode=bad)
             self.assertIn(message, str(ctx.exception))

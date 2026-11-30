@@ -22,7 +22,7 @@ from ..missions.wpml import GEOD, ExportError
 from .. import routes
 from app.plugins import disable_plugin, enable_plugin
 from app.tests.classes import BootTestCase
-from .test_mission_kmz_import import edited, element, files, sample
+from .test_mission_kmz_import import edited, element, files, sample, timed_photos
 from .test_mission_terrain import geotiff
 
 API = "/api/plugins/mission_planner/"
@@ -312,6 +312,17 @@ class TestLinearImport(SimpleTestCase):
                 data = export(body(line=[[round(v, 9) for v in p] for p in LINE], height=120.5, **over))
                 model, s, again = read_kmz_route(data, "luxodm-linear")
                 self.assertEqual(files(export(again)), files(data))
+
+    def test_timed_photos_are_a_time_lapse_over_the_lines_and_the_bend_pass_and_import_as_the_same_file(self):
+        b = body(line=[[round(v, 9) for v in p] for p in LINE], height=120.5, photo_mode="time")
+        data = export(b)
+        s = mission_planner_api.parse_linear_settings(b)
+        p = linear.plan(s)
+        self.assertIsNotNone(p.bend)
+        self.assertEqual(timed_photos(data), ("time", [p.interval / 5] * 2, 2, 0))       # 5 m/s
+        model, settings, again = read_kmz_route(data, "luxodm-linear")
+        self.assertEqual(settings["photo_mode"], "time")
+        self.assertEqual(files(export(again)), files(data))
 
     def test_a_route_over_its_elevation_model_imports_as_the_same_file_with_its_dsm(self):
         terrain = (terrain_tif(), TERRAIN_INFO["name"])

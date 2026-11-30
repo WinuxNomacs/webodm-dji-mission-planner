@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Timed photos in area routes: Advanced settings > Photo mode > "Timed interval shot" takes a photo every so many
+  seconds, the seconds worked out from the photo spacing and the speed (shown under Photo mode and in the summary), as
+  FlightHub 2 does. Pilot 2 and FlightHub 2 area missions with timed photos now import. Linear, slope and geometric
+  routes offer it too (written as an area's, unchecked against a DJI file of their type); DJI Fly missions do not.
+- The thermal camera alone, on every drone that has one (only the Matrice 4T's checked against a FlightHub 2 file).
+  Missions with the thermal camera alone now import.
+- Area routes above the takeoff point (ALT) can set how far the area's ground is above or below the takeoff point
+  ("Ground relative to the takeoff point", FlightHub 2's Terrain Altitude Relative to Takeoff Point): the photos are
+  planned for the height above that ground, flown that much higher. Pilot 2 and FlightHub 2 missions that set it, which
+  were refused ("measured from a ground height for the area"), now import.
+
 ## 2.1.0 (2026-11-20)
 
 Needs WebODM 4.0.0 or later. Upgrading from 2.0.0 keeps the routes, their terrain and the key; each lidar surface is

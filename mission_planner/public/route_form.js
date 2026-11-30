@@ -11,7 +11,7 @@
         margin: {id: "mp-margin", unit: "length"}, speed: {id: "mp-speed", unit: "speed"}, altitude_mode: {id: "mp-altitude-mode"}, takeoff_mode: {id: "mp-takeoff-mode"},
         takeoff_security_height: {id: "mp-tsh", unit: "length"}, rth_height: {id: "mp-rth", unit: "length"}, transitional_speed: {id: "mp-transitional", unit: "speed"},
         elevation_optimize: {id: "mp-elevation", checkbox: true}, avoid_limit_area: {id: "mp-geozone", checkbox: true},
-        photo_mode: {id: "mp-photo-mode"}, takeoff_altitude: {id: "mp-takeoff-altitude", unit: "length"}, finish_action: {id: "mp-finish"},
+        photo_mode: {id: "mp-photo-mode"}, ground_offset: {id: "mp-ground-offset", unit: "length"}, takeoff_altitude: {id: "mp-takeoff-altitude", unit: "length"}, finish_action: {id: "mp-finish"},
         exit_on_rc_lost: {id: "mp-rclost"},
         // Oblique only (see planner_core.js's DEFAULTS comment): gimbal_pitch/inclined_overlap_h/w are plain
         // degrees/percent, no unit conversion, like direction/overlap_h/overlap_w. inclined_speed converts like speed.
@@ -41,12 +41,14 @@
     var HEIGHT_LABELS = {agl: "Height above the ground (%s)", alt: "Height above the takeoff point (%s)",
                          asl: "Height above the ground, using elevation data (%s)", face: "Distance from the face (%s)",
                          walls: "Distance from the walls (%s)"};
+    var AREA_ALT_HEIGHT_LABEL = "Height above the area's ground (%s)";
     // field -> {id of its label, text template ("%s" is the unit)}, for the other fields whose label shows a unit. A
     // page can give a label its own template in data-unit-text (a slope route's takeoff height is not above sea level).
     var UNIT_LABELS = {
         takeoff_altitude: {id: "mp-takeoff-altitude-label", text: "Ground height at the takeoff point (%s above sea level)"},
         takeoff_security_height: {id: "mp-tsh-label", text: "Safe takeoff altitude (%s)"},
         rth_height: {id: "mp-rth-label", text: "Return height (%s)"},
+        ground_offset: {id: "mp-ground-offset-label", text: "Ground relative to the takeoff point (%s)"},
         collision_margin: {id: "mp-collision-margin-label", text: "Collision margin (%s)"},
         margin: {id: "mp-margin-label", text: "Margin (%s)"},
         left_extend: {id: "mp-left-extend-label", text: "Width to the left (%s)"},
@@ -115,8 +117,11 @@
             var altitude = el("mp-altitude-mode").value, takeoff = el("mp-takeoff-mode").value;
             var lengthUnit = unitSystem === "imperial" ? IMPERIAL_LABEL_TEXT.length : UNIT_LABEL_TEXT.length;
             var speedUnit = unitSystem === "imperial" ? IMPERIAL_LABEL_TEXT.speed : UNIT_LABEL_TEXT.speed;
-            setText("mp-height-label", (HEIGHT_LABELS[altitude] || HEIGHT_LABELS.agl).replace("%s", lengthUnit));
+            // An area's ALT height is above its ground, which may be above or below the takeoff point (the ground offset)
+            var heightLabel = altitude === "alt" && el("mp-ground-offset-row") ? AREA_ALT_HEIGHT_LABEL : HEIGHT_LABELS[altitude] || HEIGHT_LABELS.agl;
+            setText("mp-height-label", heightLabel.replace("%s", lengthUnit));
             if (el("mp-terrain-row")) el("mp-terrain-row").hidden = altitude !== "agl";
+            if (el("mp-ground-offset-row")) el("mp-ground-offset-row").hidden = altitude !== "alt";
             // AGL follows the ground in real time or flies over the route's terrain; oblique AGL always flies over the terrain
             if (el("mp-dsm-row")) {
                 el("mp-surface-follow-row").hidden = collection === "oblique" || !realtimeFollow;
