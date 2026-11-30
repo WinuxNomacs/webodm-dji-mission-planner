@@ -8,7 +8,9 @@ to its title.
 
 **Up next**
 
-Nothing planned: ask the user (check `new.md`).
+1. **Phase 27: timed photos and the thermal camera alone** (the user, 2026-11-30): a FlightHub 2 area route the
+   planner refuses to import. Waiting for the user's second and third FlightHub exports; design and open decisions
+   in the Phase 27 section.
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
 commits, then make it public.
@@ -1349,6 +1351,52 @@ AWS's terrain), the cap, the states, the collisions, the Pointer, `datum_check` 
 for the fallback. The UK: England now; Scotland, Wales and Northern Ireland under Later, to be vetted. Not a question
 (follows Phase 5): Canada's DSM, not its DTM, as for the US; the bare-earth model would have routes fly closer to
 trees than set.
+
+## Phase 27: timed photos and the thermal camera alone (requested 2026-11-30, being planned)
+
+**Why** (the user, 2026-11-30): a FlightHub 2 oblique area route for the M4T (thermal camera only, Photo Mode "Timed
+Interval Shot", height relative to the takeoff point) opens in Pilot 2 and FlightHub but the import refuses it: "The
+mission takes photos every so many seconds: the planner only takes them every so many meters". Not a bug: two
+deliberate limits, each waiting for a real file to copy. With photos by distance instead, the same file stops at the
+second ("The mission's cameras (ir) cannot be planned for the Matrice 4T yet"); nothing else in it is refused
+(checked in the dev container, 2026-11-30).
+
+**Builds on:** the refusals in `kmz_import.check_options` and `read_geometric_route` (`shootType` other than
+`distance`), `wpml.settings` (`PHOTO_MODES`, "time" refused), `planner_core.js` (the `photo_mode` check) and the area
+editor's Advanced settings, whose "Photo mode" already has a disabled "Time interval shot (needs a Pilot 2 or
+FlightHub file to copy)" (`planner.html`); `drones.json`'s `payload_sub` (the M4T: wide alone 0, wide and thermal 2).
+
+**What the file shows** (FlightHub 2, WPML 1.0.6):
+- `template.kml`: `shootType` `time`. FlightHub does not let the interval be typed: it follows from the other settings.
+- `waylines.wpml`, each of the 5 passes (nadir and the 4 oblique): at its first waypoint a `startTimeLapse` action
+  (`payloadLensIndex` `ir`, `minShootInterval` 0.977437 s), at its last a `stopTimeLapse`, and over the pass a group
+  triggered `multipleTiming` with parameter 2 that only rotates the gimbal.
+- The interval is the forward photo spacing over the speed: the thermal camera's footprint along the line at
+  `globalShootHeight` (6.144 / 12 x 29.29 m), times (1 - 85 % forward overlap), over 2.3 m/s = 0.97807 s, within 0.07 %
+  of the file's (calculated 2026-11-30). The wide camera's would be 2.07 s; whether the `multipleTiming` 2 is that, a
+  rounding, or a fixed value is not known: the next files decide it.
+- Thermal alone writes `payloadSubEnumValue` 2, the same as wide and thermal together, so the cameras still come from
+  the lens names (`imageFormat` `ir`), as the importer reads them today.
+
+**Files asked of the user** (FlightHub 2, the same area, saved under `ignored/`): (1) forward overlap 70 % instead of
+85 %, nothing else changed (the thermal interval should become about 1.96 s; does the `multipleTiming` parameter
+change?); (2) as the first file but wide and thermal cameras together (which camera sets the interval, and how both
+are written); (3) optional, an ortho (non-oblique) area with timed photos, the common case. Before any becomes a test
+fixture it is moved off the place and its author email replaced (CLAUDE.md, "The repo is public").
+
+**Proposed:** import and export timed photos in area routes (ortho and oblique) as FlightHub writes them, the interval
+computed from the camera, height, overlap and speed; enable "Time interval shot" in the area editor, showing the
+interval; the thermal camera alone (`{"cameras": ["ir"], "value": 2}`) for the models a file shows it for.
+
+**Decided** (the user, 2026-11-30):
+- Timed photos in area routes first, then in every route type that has photos by distance today (linear, geometric,
+  slope: check which in the code when planning that step). A FlightHub sample of each, timed, makes it checkable;
+  without one its format is copied from the area route's and said to be unchecked.
+- The interval is calculated, as in FlightHub, and shown read-only beside Photo mode in the area editor's Advanced
+  settings; never typed.
+- The thermal camera alone for every thermal model in `drones.json` (M4T, M4TD, M3T, M3TD, M30T, H20T, H20N, H30T),
+  written as the M4T's file is (`payloadSubEnumValue` 2). Only the M4T is checked against a real file; the others
+  are assumed to match.
 
 ## Phase 19: true distances in area and linear routes (planned 2026-11-19, built 2026-11-20)
 
