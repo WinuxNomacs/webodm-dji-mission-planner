@@ -110,9 +110,13 @@ describe("parseForm", () => {
         ["safe", "direct"].forEach(m => expect(Core.parseForm(form({takeoff_mode: m})).values.takeoff_mode).toBe(m));
     });
 
-    it("says photos every so many seconds are not available yet", () => {
-        expect(Core.parseForm(form({photo_mode: "time"})).errors.photo_mode).toContain("not available yet");
-        expect(Core.parseForm(form({photo_mode: "distance"})).ok).toBe(true);
+    it("accepts photos every so many meters or seconds", () => {
+        ["distance", "time"].forEach(m => expect(Core.parseForm(form({photo_mode: m})).values.photo_mode).toBe(m));
+        expect(Core.parseForm(form({photo_mode: "burst"})).errors.photo_mode).toContain("meters or seconds");
+    });
+
+    it("accepts the thermal camera alone", () => {
+        expect(Core.parseForm(form({lens_visible: "false", lens_ir: "true"})).values.cameras).toEqual(["ir"]);
     });
 
     it("limits the takeoff speed", () => {
@@ -349,6 +353,21 @@ describe("words", () => {
         expect(byLabel["Flight"]).toBe("304 m, 38 s");
         expect(byLabel["Pixel size, wide camera"]).toBe("1.3 cm");
         expect(byLabel["Pixel size, thermal camera"]).toBe("10 cm");
+    });
+
+    it("gives timed photos in seconds, with their spacing", () => {
+        const base = {lines: 1, spacing: 1, interval: 2.2496, photos: 1, speed: 2.3, max_speed: 1.8, distance: 1, duration: 1, photo_seconds: 0.97808};
+        const every = s => Core.summaryRows(s).filter(r => r.label === "A photo every")[0].value;
+        expect(every(Object.assign({photo_mode: "time"}, base))).toBe("0.98 s (2.25 m)");
+        expect(every(Object.assign({photo_mode: "distance"}, base))).toBe("2.25 m");
+    });
+
+    it("says the seconds between timed photos beside the photo mode, with the oblique passes'", () => {
+        expect(Core.photoIntervalText({photo_mode: "time", photo_seconds: 0.97808})).toBe("A photo every 0.98 s: the photo spacing at the speed.");
+        expect(Core.photoIntervalText({photo_mode: "time", photo_seconds: 0.97808, oblique: {photo_seconds: 1.4}}))
+            .toBe("A photo every 0.98 s (oblique passes: 1.4 s): the photo spacing at the speed.");
+        expect(Core.photoIntervalText({photo_mode: "distance", photo_seconds: 0.97808})).toBe("");
+        expect(Core.photoIntervalText(null)).toBe("");
     });
 
     it("shows fine pixel sizes with more digits", () => {

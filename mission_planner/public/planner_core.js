@@ -42,6 +42,9 @@
     // DSM height mode, from the terrain fetched for the route (see wpml.uses_dsm).
     var ALTITUDE_MODES = {agl: "realTimeFollowSurface", alt: "relativeToStartPoint", asl: "EGM96"};
     var TAKEOFF_MODES = ["safe", "direct"];
+    // A photo every so many meters, or every so many seconds (the seconds the spacing takes at the speed: worked out
+    // by the server, as FlightHub does, never typed)
+    var PHOTO_MODES = ["distance", "time"];
     var FINISH_ACTIONS = ["goHome", "noAction", "autoLand", "gotoFirstWaypoint"];
     var RC_LOST = ["goContinue", "executeLostAction"];
 
@@ -85,7 +88,7 @@
 
         if (!ALTITUDE_MODES[f.altitude_mode]) errors.altitude_mode = "Choose how the height is kept"; else { values.altitude_mode = f.altitude_mode; values.height_mode = ALTITUDE_MODES[f.altitude_mode]; }
         if (TAKEOFF_MODES.indexOf(f.takeoff_mode) === -1) errors.takeoff_mode = "Choose safe takeoff or direct ascent"; else values.takeoff_mode = f.takeoff_mode;
-        if (f.photo_mode !== "distance") errors.photo_mode = "Photos every so many seconds are not available yet: use a photo every so many meters"; else values.photo_mode = f.photo_mode;
+        if (PHOTO_MODES.indexOf(f.photo_mode) === -1) errors.photo_mode = "Choose photos every so many meters or seconds"; else values.photo_mode = f.photo_mode;
         values.elevation_optimize = toBool(f.elevation_optimize);
         values.avoid_limit_area = toBool(f.avoid_limit_area);
 
@@ -260,7 +263,8 @@
             {label: "Area", value: summary.area === undefined ? "" : formatArea(summary.area)},
             {label: "Flight lines", value: String(summary.lines)},
             {label: "Distance between lines", value: round(summary.spacing, 2) + " m"},
-            {label: "A photo every", value: round(summary.interval, 2) + " m"},
+            {label: "A photo every", value: summary.photo_mode === "time" ? round(summary.photo_seconds, 2) + " s (" + round(summary.interval, 2) + " m)"
+                                                                          : round(summary.interval, 2) + " m"},
             {label: "Photos", value: String(summary.photos)},
             {label: "Speed", value: round(summary.speed, 1) + " m/s (at most " + round(summary.max_speed, 1) + " m/s)"},
             {label: "Flight", value: formatDistance(summary.distance) + ", " + formatDuration(summary.duration)}
@@ -270,6 +274,14 @@
             rows.push({label: "Pixel size, " + (CAMERA_LABELS[k] || k), value: round(cm, cm < 1 ? 2 : 1) + " cm"});
         });
         return rows.filter(function (r) { return r.value !== ""; });
+    }
+
+    // The seconds between photos, shown beside the area editor's Photo mode when they are timed: "" otherwise
+    function photoIntervalText(summary) {
+        if (!summary || summary.photo_mode !== "time") return "";
+        var text = "A photo every " + round(summary.photo_seconds, 2) + " s";
+        if (summary.oblique) text += " (oblique passes: " + round(summary.oblique.photo_seconds, 2) + " s)";
+        return text + ": the photo spacing at the speed.";
     }
 
     // -- map layers -------------------------------------------------------------------------------------------------
@@ -1367,7 +1379,7 @@
     }
 
     var api = {collisionMargin: collisionMargin, failure: failure, DRONES: DRONES, GSD_PER_M: GSD_PER_M, GSD_PER_M_BY_MODEL: GSD_PER_M_BY_MODEL, copiedHeight: copiedHeight, gsdCm: gsdCm, heightForGsd: heightForGsd, roundTo: roundTo, OSM: OSM, TERRAIN_SOURCE: TERRAIN_SOURCE, basemapSource: basemapSource, chooseBasemap: chooseBasemap, DEFAULTS: DEFAULTS, LIMITS: LIMITS, parseForm: parseForm, requestBody: requestBody, bearing: bearing, distance: distance,
-               longestSideDirection: longestSideDirection, areaBounds: areaBounds, rectangleCorners: rectangleCorners, formatArea: formatArea, formatDuration: formatDuration, formatDistance: formatDistance, summaryRows: summaryRows, parseCoordinates: parseCoordinates,
+               longestSideDirection: longestSideDirection, areaBounds: areaBounds, rectangleCorners: rectangleCorners, formatArea: formatArea, formatDuration: formatDuration, formatDistance: formatDistance, summaryRows: summaryRows, photoIntervalText: photoIntervalText, parseCoordinates: parseCoordinates,
                photonLanguage: photonLanguage, photonUrl: photonUrl, photonSuggestions: photonSuggestions, suggestPlaces: suggestPlaces, showSuggestion: showSuggestion,
                metersToFeet: metersToFeet, feetToMeters: feetToMeters, mpsToMph: mpsToMph, mphToMps: mphToMps,
                WAYPOINT_DEFAULTS: WAYPOINT_DEFAULTS, parseWaypointForm: parseWaypointForm, parsePointForm: parsePointForm, pointsError: pointsError,

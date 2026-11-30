@@ -108,7 +108,7 @@ class TestSlopeSettings(SimpleTestCase):
                                      ({"speed": 16}, ExportError, "at most 15"),
                                      ({"rth_height": 1}, ExportError, "return height"),
                                      ({"model": "m5t"}, ExportError, "Unknown aircraft"),
-                                     ({"cameras": [M4T_THERMAL]}, ExportError, "cannot be exported yet")):
+                                     ({"cameras": [M4T_THERMAL], "model": "m4e"}, ExportError, "not those of the Matrice 4E")):
             with self.subTest(over=over):
                 with self.assertRaisesRegex(error, message):
                     route(**over)

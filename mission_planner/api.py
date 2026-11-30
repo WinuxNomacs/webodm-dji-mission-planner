@@ -252,6 +252,9 @@ def summary(plan, s):
         "lines": len(nadir.lines), "waypoints": len(nadir.waypoints), "photos": nadir.photos, "area": nadir.area,
         "spacing": nadir.spacing, "interval": nadir.interval, "across": nadir.across, "along": nadir.along,
         "max_speed": nadir.max_speed, "speed": speed, "distance": nadir.distance, "duration": nadir.distance / speed,
+        # the seconds between photos when they are timed (photo_mode "time"): the interval at the speed
+        "photo_seconds": wpml.photo_seconds(nadir, speed),
+        "photo_mode": s.photo_mode,
         "gsd": {c.key: ground_sample_distance(c, s.height) for c in s.cameras},
         # meters of ground per pixel for each meter of height: the height for a ground sample distance is gsd / gsd_per_m
         "gsd_per_m": {c.key: ground_sample_distance(c, 1.0) for c in CAMERAS_BY_MODEL[s.model].values()},
@@ -265,6 +268,7 @@ def summary(plan, s):
             "photos": sum(p.photos for p in plan.oblique), "spacing": plan.oblique[0].spacing, "interval": plan.oblique[0].interval,
             "across": plan.oblique[0].across, "along": plan.oblique[0].along, "max_speed": min(p.max_speed for p in plan.oblique),
             "speed": inclined_speed, "distance": distance, "duration": distance / inclined_speed,
+            "photo_seconds": wpml.photo_seconds(plan.oblique[0], inclined_speed),
             "gsd": {c.key: oblique_ground_sample_distance(c, s.height, s.gimbal_pitch) for c in s.cameras},
             "footprint": {c.key: oblique_footprint(c, s.height, s.gimbal_pitch) for c in s.cameras},
         }

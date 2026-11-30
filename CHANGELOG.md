@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Timed photos in area routes: Advanced settings > Photo mode > "Timed interval shot" takes a photo every so many
+  seconds, the seconds worked out from the photo spacing and the speed (shown under Photo mode and in the summary), as
+  FlightHub 2 does. Pilot 2 and FlightHub 2 area missions with timed photos now import.
+- The thermal camera alone, on every drone that has one (only the Matrice 4T's checked against a FlightHub 2 file).
+  Missions with the thermal camera alone now import.
+
 ## 2.1.0 (2026-11-20)
 
 Needs WebODM 4.0.0 or later. Upgrading from 2.0.0 keeps the routes, their terrain and the key; each lidar surface is

@@ -51,9 +51,13 @@ RC_LOST = ("goContinue", "executeLostAction")
 # straight there ("Direct Ascent"). The values are those of DJI's WPML reference; Pilot 2's files were seen with "safely".
 TAKEOFF_MODES = {"safe": "safely", "direct": "pointToPoint"}
 
-# Photos every so many meters. Photos every so many seconds (WPML: multipleTiming) has been seen only in a waypoint
-# route (m4t-test-poi-waypoint.kmz, written by waypoints.py), not in an area mission.
-PHOTO_MODES = ("distance",)
+# Photos every so many meters, or every so many seconds (FlightHub 2's "Timed Interval Shot": m4t-timed-*.kmz). A
+# timed pass shoots a time lapse at the pass's photo spacing over its speed (photo_seconds); FlightHub works the
+# interval out itself (it cannot be typed), and so does the planner.
+PHOTO_MODES = ("distance", "time")
+# The parameter of the multipleTiming group of a timed pass (a gimbal rotation every so often), the same in every
+# FlightHub file whatever the interval, overlap, cameras or speed
+GIMBAL_TIMING = 2
 
 MAX_SPEED = 15.0      # m/s, the mission's global transitional speed in Pilot 2's exports
 
@@ -91,7 +95,8 @@ def settings(polygon, direction, height, cameras, overlap_h, overlap_w, margin=0
     :param takeoff_mode: "safe" (up to the takeoff security height first) or "direct" (straight to the first waypoint)
     :param elevation_optimize: Pilot 2's "Elevation Optimization" (written to the template)
     :param avoid_limit_area: FlightHub's "Custom GEO Zone Obstacle Bypassing" (WPML waylineAvoidLimitAreaMode)
-    :param photo_mode: "distance": a photo every so many meters ("time" is not supported yet)
+    :param photo_mode: "distance": a photo every so many meters; "time": every so many seconds, the time the photo
+        spacing takes at the pass's speed (photo_seconds)
     :param route_start: (lon, lat) where the route should begin: the waypoints start at the nearest end of a line. Pilot 2
         and FlightHub may plan the route again from the area when they open the mission, and then choose their own start.
     :param collection_mode: "ortho" (straight down) or "oblique" (also flies 4 tilted passes - see OBLIQUE_HEADINGS).
@@ -109,9 +114,6 @@ def settings(polygon, direction, height, cameras, overlap_h, overlap_w, margin=0
         None: "realtime" where the model has it (drones.json realtime_follow), else "dsm".
     """
     check_choices(model, takeoff_mode, finish_action, exit_on_rc_lost)
-    if photo_mode == "time":
-        raise ExportError("Photos every so many seconds cannot be exported yet: none has been checked against a Pilot 2 or "
-                          "FlightHub file. Use photos every so many meters")
     if not known(photo_mode, PHOTO_MODES):
         raise ExportError("Unknown photo mode %r" % (photo_mode,))
     for name, value in (("elevation optimization", elevation_optimize), ("geo zone bypassing", avoid_limit_area)):
@@ -370,7 +372,7 @@ def template_kml(plan, s, now_ms, dsm=None):
         for tag, value in (("elevationOptimizeEnable", 1 if s.elevation_optimize else 0), ("smartObliqueEnable", 0),
                            ("quickOrthoMappingEnable", 0), ("facadeWaylineEnable", 0), ("isLookAtSceneSet", 0)):
             add(placemark, tag, value)
-    for tag, value in (("shootType", "distance"), ("direction", s.direction), ("margin", s.margin)):
+    for tag, value in (("shootType", s.photo_mode), ("direction", s.direction), ("margin", s.margin)):
         add(placemark, tag, value)
     if oblique:
         add(placemark, "inclinedFlightSpeed", inclined_speed_of(plan, s))
@@ -441,13 +443,13 @@ def check_flight(takeoff_security_height, rth_height, speed, transitional_speed,
 
 
 def check_cameras(model, cameras, optional=False):
-    """The cameras are the model's, in a combination Pilot 2's files were checked with; none at all passes when
+    """The cameras are the model's, in a combination it offers (drones.json payload_sub); none at all passes when
     optional (the route's own check then asks for one)"""
     if any(CAMERAS_BY_MODEL[model].get(c.key) != c for c in cameras):
         raise ExportError("The cameras %s are not those of the %s" % (", ".join(sorted(c.label for c in cameras)), AIRCRAFT[model].name))
     if (cameras or not optional) and frozenset(c.key for c in cameras) not in AIRCRAFT[model].payload_sub:
-        raise ExportError("The cameras %s cannot be exported yet: only the wide camera, or the thermal and wide cameras "
-                          "together, have been checked against Pilot 2" % ", ".join(sorted(c.label for c in cameras)))
+        raise ExportError("The cameras %s are not a choice the %s offers"
+                          % (", ".join(sorted(c.label for c in cameras)), AIRCRAFT[model].name))
 
 
 def auto_speed(max_speed):
@@ -478,16 +480,22 @@ def inclined_speed_of(plan, s):
     return auto_speed(plan.oblique[0].max_speed)
 
 
-def gimbal_rotate(parent, action_id, pitch=-90):
+def photo_seconds(p, speed):
+    """The seconds between photos of a pass with timed photos: its photo spacing at its speed"""
+    return p.interval / speed
+
+
+def gimbal_rotate(parent, action_id, pitch=-90, yaw=True):
     """The gimbal is set to `pitch` degrees from straight down (-90), in the direction of the aircraft. Nadir
-    passes and oblique passes both use this, the only difference is the pitch."""
+    passes and oblique passes both use this, the only difference is the pitch. A timed pass's photo groups turn
+    the yaw rotation off (yaw=False), as FlightHub writes them."""
     action = add(parent, "action")
     add(action, "actionId", action_id)
     add(action, "actionActuatorFunc", "gimbalRotate")
     param = add(action, "actionActuatorFuncParam")
     for tag, value in (("gimbalHeadingYawBase", "aircraft"), ("gimbalRotateMode", "absoluteAngle"),
                        ("gimbalPitchRotateEnable", 1), ("gimbalPitchRotateAngle", pitch), ("gimbalRollRotateEnable", 0),
-                       ("gimbalRollRotateAngle", 0), ("gimbalYawRotateEnable", 1), ("gimbalYawRotateAngle", 0),
+                       ("gimbalRollRotateAngle", 0), ("gimbalYawRotateEnable", 1 if yaw else 0), ("gimbalYawRotateAngle", 0),
                        ("gimbalRotateTimeEnable", 0), ("gimbalRotateTime", 10), ("payloadPositionIndex", 0)):
         add(param, tag, value)
 
@@ -592,18 +600,28 @@ def wayline_folder(document, wayline_id, plan, speed, s, pitch, fixed_heading, h
         add(turn, "waypointTurnDampingDist", 0 if stops else round(plan.spacing / 3.0, 9))
         add(placemark, "useStraightLine", 1)
 
+        timed = s.photo_mode == "time"
         if i == 0:
             # One continuous run of photos over the whole pass: keep the gimbal angle, take a photo every
-            # `interval` meters, and stop at the last waypoint
+            # `interval` meters (or the seconds that takes: a time lapse, as FlightHub writes it), and stop at the last
+            # waypoint
             group = action_group(placemark, 0, 0, last, "betweenAdjacentPoints")
             simple_action(group, 0, "gimbalAngleLock", payloadPositionIndex=0)
-            group = action_group(placemark, 1, 0, last, "multipleDistance", plan.interval)
-            gimbal_rotate(group, 0, pitch)
-            simple_action(group, 1, "startContinuousShooting", payloadPositionIndex=0, useGlobalPayloadLensIndex=0,
-                          payloadLensIndex=lens_index(s))
+            if timed:
+                gimbal_rotate(group, 1, pitch, yaw=False)
+                simple_action(group, 2, "startTimeLapse", payloadPositionIndex=0, useGlobalPayloadLensIndex=0,
+                              payloadLensIndex=lens_index(s), minShootInterval=photo_seconds(plan, speed))
+                group = action_group(placemark, 1, 0, last, "multipleTiming", GIMBAL_TIMING)
+                gimbal_rotate(group, 0, pitch, yaw=False)
+            else:
+                group = action_group(placemark, 1, 0, last, "multipleDistance", plan.interval)
+                gimbal_rotate(group, 0, pitch)
+                simple_action(group, 1, "startContinuousShooting", payloadPositionIndex=0, useGlobalPayloadLensIndex=0,
+                              payloadLensIndex=lens_index(s))
         if i == last:
             group = action_group(placemark, 2, last, last, "reachPoint")
-            simple_action(group, 0, "stopContinuousShooting", payloadPositionIndex=0, payloadLensIndex=lens_index(s))
+            simple_action(group, 0, "stopTimeLapse" if timed else "stopContinuousShooting", payloadPositionIndex=0,
+                          payloadLensIndex=lens_index(s))
             simple_action(group, 1, "gimbalAngleUnlock")
 
         gimbal = add(placemark, "waypointGimbalHeadingParam")

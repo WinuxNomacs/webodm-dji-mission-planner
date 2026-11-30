@@ -99,6 +99,15 @@
         }).join("") + "</table>";
         els.warnings.innerHTML = (result.warnings || []).map(function (w) { return '<div class="alert alert-warning">' + escapeHtml(w) + "</div>"; }).join("");
         showProfile(result.summary);
+        showPhotoInterval(result.summary);
+    }
+
+    // The area editor's seconds between photos, beside its Photo mode (Advanced settings)
+    function showPhotoInterval(summary) {
+        var note = document.getElementById("mp-photo-interval");
+        if (!note) return;
+        note.textContent = Core.photoIntervalText(summary);
+        note.hidden = !note.textContent;
     }
 
     // A slope or geometric route's side view, and how far its heights are from sea level's
@@ -121,6 +130,7 @@
         els.downloadKml.disabled = true;
         setLines(null);
         showProfile(null);
+        showPhotoInterval(null);
     }
 
     // Asks the server for the flight lines of the current area and form (after a pause in typing)

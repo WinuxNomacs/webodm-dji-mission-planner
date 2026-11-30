@@ -104,7 +104,7 @@
                     <label class="mp-chip"{% if "ir" not in drone.cameras %} hidden{% endif %}><input type="checkbox" id="mp-lens-ir" name="lens_ir" checked> IR</label>
                 </div>
                 {% if "ir" in drone.cameras %}
-                <p class="help-block">{{ drone.name|default:route.model }}. With both, the thermal camera's smaller view sets the spacing. Thermal alone cannot be exported yet.</p>
+                <p class="help-block">{{ drone.name|default:route.model }}. With both, the thermal camera's smaller view sets the spacing.</p>
                 {% else %}
                 <p class="help-block">{{ drone.name|default:route.model }}: the wide camera only.</p>
                 {% endif %}
@@ -305,8 +305,9 @@
                     <label for="mp-photo-mode">Photo mode</label>
                     <select class="form-control input-sm" id="mp-photo-mode" name="photo_mode">
                         <option value="distance">Distance interval shot</option>
-                        <option value="time" disabled>Time interval shot (needs a Pilot 2 or FlightHub file to copy)</option>
+                        <option value="time">Timed interval shot</option>
                     </select>
+                    <p class="help-block" id="mp-photo-interval" hidden></p>
                 </div>
                 <div class="form-group">
                     <button type="button" class="btn btn-default btn-sm" id="mp-start-button"><i class="fa fa-play"></i> <span id="mp-start-text">Set route start point</span></button>

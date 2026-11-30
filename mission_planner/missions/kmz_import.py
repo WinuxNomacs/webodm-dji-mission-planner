@@ -3,8 +3,8 @@ Import of an area, linear, slope, geometric or waypoint mission exported by DJI 
 mission planner.
 
 Only what the planner can export again exactly is imported: an area mission (straight down, or with the 4 oblique
-passes) of an aircraft of drones.json, with photos every so many meters and heights in one of the planner's height modes, a
-linear (strip) mission with the same options, a slope mission (Pilot 2's facade option on an area, heights above sea
+passes) of an aircraft of drones.json, with photos every so many meters or seconds and heights in one of the planner's height modes, a
+linear (strip) mission with the same options (photos every so many meters), a slope mission (Pilot 2's facade option on an area, heights above sea
 level), a geometric (prism) mission round a block, its top face (the roof) mapped or not, or a waypoint mission whose
 actions are those the planner writes (turning, tilting the gimbal, hovering, taking photos). An area or linear mission that follows the terrain from an
 elevation model (DSM) in the file is imported above the ground with the DSM follow, and its DSM (read_kmz_dsm) becomes
@@ -264,8 +264,8 @@ def read_aircraft(config, names):
             by_name = {c.lens or c.key: c.key for c in aircraft.cameras.values()}
             lenses = frozenset(by_name.get(name, name) for name in names)
             if lenses not in aircraft.payload_sub:
-                raise KmzImportError("The mission's cameras (%s) cannot be planned for the %s yet: only the wide camera, "
-                                     "or the thermal and wide cameras together" % (", ".join(sorted(names)), aircraft.name))
+                raise KmzImportError("The mission's cameras (%s) are not a choice the %s offers"
+                                     % (", ".join(sorted(names)), aircraft.name))
             # The cameras are read from imageFormat; the payload sub enum is only checked to be one the aircraft writes,
             # as Pilot 2 wrote 0 for an M4T waypoint route with both cameras (m4t-test-poi-waypoint.kmz), where every
             # other file with both says 2.
@@ -374,17 +374,22 @@ def read_geometric_route(config, folder, name):
     return model, settings, body
 
 
-def check_options(placemark, allowed=()):
+def check_options(placemark, allowed=(), photo_modes=("distance",)):
     """Refuses the Pilot 2 options of an area, linear or slope mission that the planner cannot fly (but the `allowed`
-    ones)"""
+    ones), and photo modes other than `photo_modes`; returns the photo mode"""
     if is_on(placemark, "smartObliqueEnable"):
         raise KmzImportError("This is a Smart Oblique mission: the planner cannot fly Smart Oblique yet. Export the "
                              "area without Smart Oblique in Pilot 2 to import it")
     for tag, label in UNSUPPORTED_OPTIONS:
         if tag not in allowed and is_on(placemark, tag):
             raise KmzImportError("The mission uses Pilot 2's %s option, which the planner cannot fly" % label)
-    if text(placemark, "shootType", "distance") != "distance":
-        raise KmzImportError("The mission takes photos every so many seconds: the planner only takes them every so many meters")
+    photo_mode = text(placemark, "shootType", "distance")
+    if photo_mode not in photo_modes:
+        if photo_mode == "time":
+            raise KmzImportError("The mission takes photos every so many seconds: the planner takes them every so many "
+                                 "meters in this route type")
+        raise KmzImportError("The mission's photo mode (%s) is not one the planner offers" % photo_mode)
+    return photo_mode
 
 
 def dsm_file(folder, names):
@@ -506,7 +511,7 @@ def read_kmz_route(data, name, template=None):
         raise KmzImportError("The mission has no area")
     if template_type == "mapping2d" and is_on(placemark, "facadeWaylineEnable"):
         return read_slope_route(config, folder, placemark, name)
-    check_options(placemark)
+    photo_mode = check_options(placemark, photo_modes=wpml.PHOTO_MODES)
     height_mode, altitude_mode, surface_follow = read_height_mode(root, names, folder)
     lenses, model = read_lenses(config, folder)
 
@@ -558,7 +563,7 @@ def read_kmz_route(data, name, template=None):
         "speed": form_number(speed), "altitude_mode": altitude_mode, "takeoff_mode": takeoff_mode,
         "takeoff_security_height": form_number(values["takeOffSecurityHeight"]), "rth_height": form_number(values["globalRTHHeight"]),
         "transitional_speed": form_number(transitional_speed), "elevation_optimize": "true" if elevation_optimize else "false",
-        "avoid_limit_area": "true" if avoid_limit_area else "false", "photo_mode": "distance",
+        "avoid_limit_area": "true" if avoid_limit_area else "false", "photo_mode": photo_mode,
         "takeoff_altitude": altitude_text(takeoff_altitude), "finish_action": finish_action, "exit_on_rc_lost": exit_on_rc_lost,
         "collection_mode": collection_mode, "gimbal_pitch": blank(gimbal_pitch), "inclined_overlap_h": blank(inclined_overlap_h),
         "inclined_overlap_w": blank(inclined_overlap_w), "inclined_speed": blank(inclined_speed),
@@ -581,7 +586,7 @@ def read_kmz_route(data, name, template=None):
         "finish_action": finish_action, "exit_on_rc_lost": exit_on_rc_lost,
         "takeoff_ref_point": None if takeoff is None or takeoff_altitude is None else [takeoff[0], takeoff[1], n("takeoff_altitude")],
         "transitional_speed": n("transitional_speed"), "takeoff_mode": takeoff_mode, "elevation_optimize": elevation_optimize,
-        "avoid_limit_area": avoid_limit_area, "photo_mode": "distance", "route_start": None, "name": name,
+        "avoid_limit_area": avoid_limit_area, "photo_mode": photo_mode, "route_start": None, "name": name,
         "collection_mode": collection_mode, "route_type": "area", "surface_follow": settings["surface_follow"],
     }
     if altitude_mode == "asl":

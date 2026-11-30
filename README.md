@@ -42,6 +42,9 @@ DJI Fly drones (missions for the DJI Fly app):
 The M300 and M350 are chosen together with their payload (one entry per payload on the main gimbal). Their missions
 name the wide camera `wide`, as DJI's specification lists their lenses, where the Matrice 4 series writes `visable`.
 
+The thermal camera can be chosen alone on every drone that has one. Only the Matrice 4T's was checked against a
+file (FlightHub 2's); the other drones are assumed to write it the same way.
+
 Only the Matrice 4T and 4E files have been checked against files from Pilot 2. The other drones' numbers come from
 DJI's WPML specification, its product support list and spec pages (`mission_planner/drones.json` says where each
 comes from); no file from their apps was at hand. Each drone is offered only the route types, and the real-time
@@ -79,7 +82,11 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
 
 - **Routes**, kept per user, each with its own editor on a map with the instance's basemaps:
   - **Area**: draw an area; set the overlaps and the height (or the ground sample distance); nadir or oblique
-    (Smart Oblique) photos.
+    (Smart Oblique) photos, taken every so many meters or every so many seconds (Advanced settings > Photo mode,
+    "Timed interval shot"). The seconds are worked out, as in FlightHub 2, from the photo spacing and the speed, and
+    shown under Photo mode; they cannot be typed. A timed mission shoots a time lapse over each pass, as FlightHub 2
+    and Pilot 2 write it. Oblique passes keep the planner's own spacing for the tilted view, where FlightHub 2 times
+    them as straight-down ones.
   - **Linear**: a corridor along a line.
   - **Waypoint**: points clicked on the map (with "Add points"), the aircraft or camera turned toward a point of interest if wanted.
   - **Slope**: a steep face (an embankment, a dam, a quarry wall) mapped square-on in level lines.
