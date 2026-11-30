@@ -9,7 +9,7 @@ to its title.
 **Up next**
 
 1. **Phase 27: timed photos and the thermal camera alone** (the user, 2026-11-30): a FlightHub 2 area route the
-   planner refuses to import. Waiting for the user's second and third FlightHub exports; design and open decisions
+   planner refuses to import. Samples in (fixtures on `phase-27-timed-photos`), decisions taken; the design is
    in the Phase 27 section.
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
@@ -1378,11 +1378,27 @@ FlightHub file to copy)" (`planner.html`); `drones.json`'s `payload_sub` (the M4
 - Thermal alone writes `payloadSubEnumValue` 2, the same as wide and thermal together, so the cameras still come from
   the lens names (`imageFormat` `ir`), as the importer reads them today.
 
-**Files asked of the user** (FlightHub 2, the same area, saved under `ignored/`): (1) forward overlap 70 % instead of
-85 %, nothing else changed (the thermal interval should become about 1.96 s; does the `multipleTiming` parameter
-change?); (2) as the first file but wide and thermal cameras together (which camera sets the interval, and how both
-are written); (3) optional, an ortho (non-oblique) area with timed photos, the common case. Before any becomes a test
-fixture it is moved off the place and its author email replaced (CLAUDE.md, "The repo is public").
+**The samples** (FlightHub 2, given 2026-11-30, scrubbed into `tests/fixtures/dji-kmz/m4t-timed-*.kmz` on branch
+`phase-27-timed-photos`, their rows in that folder's README): the oblique route with the thermal camera alone
+(`-ir`), with both cameras, and with both at 70 % forward overlap (`-forward70`); an ortho AGL route over an embedded
+DSM (`m4t-timed-area-dsm`), the same route as the user's distance-interval `Palatine-Tanks-Ortho.kmz` (not a
+fixture), so the two differ only in the photo mode. No linear or geometric sample yet.
+
+**What they settle** (read 2026-11-30):
+- The interval is the shortest of the cameras': with both cameras it stays the thermal one (0.977437 s).
+- Each pass uses its own forward overlap: at 70 % nadir and 85 % oblique, the nadir pass's interval doubles exactly
+  (1.954874 s) and the 4 oblique passes keep 0.977437 s. The oblique passes use the same footprint at
+  `globalShootHeight` as the nadir pass (not a slant footprint).
+- The `multipleTiming` parameter is 2 in every file (also the ortho one): a constant, its group only re-asserts the
+  gimbal. Copied as it is.
+- The footprint constant: FlightHub's intervals (and the distance file's 1.5734 m) give 0.51167 for the M4T
+  thermal's footprint per metre of height along the line, where `drones.json` gives 6.144 / 12 = 0.512 (0.07 %). The
+  planner keeps its camera's numbers; its intervals differ from FlightHub's in the 4th digit, so tests compare within
+  0.1 %.
+- Distance against time, the same route: `multipleDistance` (the spacing) with `gimbalRotate` and
+  `startContinuousShooting` becomes the gimbal-lock group (`betweenAdjacentPoints`) also holding `startTimeLapse`
+  (`payloadLensIndex` the cameras, `useGlobalPayloadLensIndex` 0, `minShootInterval` the interval), a `multipleTiming` 2
+  group with only `gimbalRotate`, and `stopTimeLapse` in place of `stopContinuousShooting`. Spans and the rest unchanged.
 
 **Proposed:** import and export timed photos in area routes (ortho and oblique) as FlightHub writes them, the interval
 computed from the camera, height, overlap and speed; enable "Time interval shot" in the area editor, showing the
