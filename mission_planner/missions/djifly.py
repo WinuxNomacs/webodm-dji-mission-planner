@@ -61,7 +61,7 @@ def check(kind, s):
     if kind == "waypoint":
         if s.heading_mode == "towardPOI" or s.poi is not None:
             raise ExportError("DJI Fly missions cannot face a point of interest from this planner yet")
-        if s.video or s.photo_interval_mode:
+        if s.video or s.photo_interval_mode or any(p.video for p in s.points):
             raise ExportError("DJI Fly ignores video and photos every so many meters or seconds: take photos at points")
         if any(p.pano for p in s.points):
             raise ExportError("DJI Fly missions cannot take a 360 pano from this planner: remove the panos")

@@ -47,6 +47,14 @@
             <div class="checkbox"{% if drone.app == "djifly" %} hidden{% endif %}>
                 <label title="A 360 panorama on the wide camera, after the turn and tilt (about 50 s); the aircraft must stop at the point"><input type="checkbox" id="mp-point-pano" name="pano"> 360 pano</label>
             </div>
+            <div{% if drone.app == "djifly" %} hidden{% endif %}>
+                <div class="form-group" id="mp-point-video-row">
+                    <label for="mp-point-video">Video</label>
+                    <select class="form-control input-sm" id="mp-point-video" name="video" title="Start or stop recording on reaching the point, after its turn and tilt; a video never stopped stops at the last point">
+                        <option value="">none</option><option value="start">Start recording</option><option value="stop">Stop recording</option>
+                    </select>
+                </div>
+            </div>
             <div class="mp-errors" id="mp-point-errors"></div>
             <div class="mp-point-actions">
                 <button type="button" class="btn btn-default btn-sm" id="mp-point-insert" title="Add a point halfway to the next one"><i class="fa fa-plus"></i> Insert after</button>

@@ -578,10 +578,12 @@
         return {ok: Object.keys(errors).length === 0, errors: errors, values: values};
     }
 
-    // Checks the settings of one point ({height, heading, pitch, hover: text, photo, pano}); blank height, heading and
-    // pitch mean the route's (null), a blank hover none. Headings are kept between -180 and 180 degrees.
+    // Checks the settings of one point ({height, heading, pitch, hover: text, photo, pano, video}); blank height,
+    // heading and pitch mean the route's (null), a blank hover none, a blank video none (else "start" or "stop").
+    // Headings are kept between -180 and 180 degrees.
     function parsePointForm(form, heightMode) {
-        var errors = {}, values = {photo: toBool(form.photo), pano: toBool(form.pano)};
+        var errors = {}, values = {photo: toBool(form.photo), pano: toBool(form.pano),
+                                   video: form.video === "start" || form.video === "stop" ? form.video : null};
         if (blank(form.height)) values.height = null;
         else {
             var height = toNumber(form.height), message = heightError(height, heightMode, "The height");
@@ -616,7 +618,32 @@
         return null;
     }
 
-    function newPoint(lat, lon) { return {lat: lat, lon: lon, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null, pano: false}; }
+    function newPoint(lat, lon) { return {lat: lat, lon: lon, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null, pano: false, video: null}; }
+
+    // The legs a video is recorded on ([[start index, stop index]]: the route-wide video from the first point to the
+    // last; else between each point's Start and Stop, one never stopped running to the last point) and the first error
+    // in the points' starts and stops, as missions/waypoints.check_video words it (null for none)
+    function videoSegments(points, routeVideo) {
+        var marked = [], segments = [], start = null, error = null, last = points.length - 1;
+        points.forEach(function (p, i) { if (p.video) marked.push(i + 1); });
+        if (routeVideo) {
+            if (marked.length) error = "The video is recorded from the first point to the last: a point cannot start or stop one too (point" + (marked.length > 1 ? "s " : " ") + marked.join(", ") + ")";
+            return {segments: points.length > 1 ? [[0, last]] : [], error: error};
+        }
+        points.forEach(function (p, i) {
+            if (error) return;
+            if (p.video === "start") {
+                if (start !== null) error = "Point " + (i + 1) + " starts a video that is already recording";
+                else if (i === last) error = "Point " + (i + 1) + " starts a video at the last point: nothing would be recorded";
+                else start = i;
+            } else if (p.video === "stop") {
+                if (start === null) error = "Point " + (i + 1) + " stops a video that is not recording";
+                else { segments.push([start, i]); start = null; }
+            }
+        });
+        if (start !== null && !error) segments.push([start, last]);
+        return {segments: segments, error: error};
+    }
 
     // A 360 pano needs the aircraft to stay at its point: under a turn mode that does not stop (the ends always stop),
     // the message that the route cannot be downloaded with one between them (missions/waypoints.check_stops), or null
@@ -693,7 +720,7 @@
             route_type: "waypoint", model: model, name: v.name, cameras: cameras,
             points: points.map(function (p) {
                 return {lat: p.lat, lon: p.lon, height: p.height === undefined ? null : p.height, heading: towardPoi || p.heading === undefined ? null : p.heading,
-                        pitch: p.pitch === undefined ? null : p.pitch, photo: !!p.photo, hover: p.hover || 0, ground: p.ground === undefined ? null : p.ground, pano: !!p.pano};
+                        pitch: p.pitch === undefined ? null : p.pitch, photo: !!p.photo, hover: p.hover || 0, ground: p.ground === undefined ? null : p.ground, pano: !!p.pano, video: p.video || null};
             }),
             height: v.height, height_mode: v.height_mode, speed: v.speed, gimbal_pitch: v.gimbal_pitch, heading_mode: v.heading_mode,
             turn_mode: v.turn_mode, takeoff_mode: v.takeoff_mode, finish_action: v.finish_action, exit_on_rc_lost: v.exit_on_rc_lost,
@@ -1415,7 +1442,7 @@
                photonLanguage: photonLanguage, photonUrl: photonUrl, photonSuggestions: photonSuggestions, suggestPlaces: suggestPlaces, showSuggestion: showSuggestion,
                metersToFeet: metersToFeet, feetToMeters: feetToMeters, mpsToMph: mpsToMph, mphToMps: mphToMps,
                WAYPOINT_DEFAULTS: WAYPOINT_DEFAULTS, parseWaypointForm: parseWaypointForm, parsePointForm: parsePointForm, pointsError: pointsError,
-               newPoint: newPoint, panoStopError: panoStopError, addPoint: addPoint, insertAfter: insertAfter, deletePoint: deletePoint, movePoint: movePoint, updatePoint: updatePoint,
+               newPoint: newPoint, panoStopError: panoStopError, videoSegments: videoSegments, addPoint: addPoint, insertAfter: insertAfter, deletePoint: deletePoint, movePoint: movePoint, updatePoint: updatePoint,
                missingGrounds: missingGrounds, pointsBounds: pointsBounds, pointsCenter: pointsCenter, waypointRequestBody: waypointRequestBody, waypointSummaryRows: waypointSummaryRows,
                SHAPE_DEFAULTS: SHAPE_DEFAULTS, parseShapeForm: parseShapeForm, poiShapePoints: poiShapePoints, subjectRing: subjectRing, outlineCenter: outlineCenter,
                shiftOutline: shiftOutline, poiPitch: poiPitch, poiPhotoSpacing: poiPhotoSpacing,

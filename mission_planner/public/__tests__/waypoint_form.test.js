@@ -54,7 +54,7 @@ const HTML = `
 <form id="mp-point-form">
   <label id="mp-point-height-label"></label><input id="mp-point-height">
   <div id="mp-point-heading-row"><input id="mp-point-heading"></div>
-  <input id="mp-point-pitch"><input id="mp-point-hover"><input type="checkbox" id="mp-point-photo"><input type="checkbox" id="mp-point-pano">
+  <input id="mp-point-pitch"><input id="mp-point-hover"><input type="checkbox" id="mp-point-photo"><input type="checkbox" id="mp-point-pano"><div id="mp-point-video-row"><select id="mp-point-video"><option value=""></option><option value="start"></option><option value="stop"></option></select></div>
 </form>`;
 
 let form, changes, pointChanges;
@@ -132,6 +132,16 @@ describe("segmented buttons", () => {
         expect($("mp-point-heading-row").hidden).toBe(true);
     });
 
+    it("show the point's video Start and Stop only while the route-wide video is off", () => {
+        expect($("mp-point-video-row").hidden).toBe(false);
+        $("mp-video").checked = true;
+        $("mp-video").dispatchEvent(new Event("change", {bubbles: true}));
+        expect($("mp-point-video-row").hidden).toBe(true);
+        $("mp-video").checked = false;
+        $("mp-video").dispatchEvent(new Event("change", {bubbles: true}));
+        expect($("mp-point-video-row").hidden).toBe(false);
+    });
+
     it("show the POI row only for a Toward POI heading", () => {
         expect($("mp-poi-row").hidden).toBe(true);
         click("b-poi");
@@ -152,15 +162,15 @@ describe("segmented buttons", () => {
 
 describe("the selected point", () => {
     it("writes a point and reads it back as the core's point form takes it", () => {
-        form.writePoint({lat: 1, lon: 2, height: 80, heading: -30, pitch: -45, photo: true, hover: 5, ground: null, pano: true});
+        form.writePoint({lat: 1, lon: 2, height: 80, heading: -30, pitch: -45, photo: true, hover: 5, ground: null, pano: true, video: "stop"});
         const p = form.readPoint();
-        expect(p).toEqual({height: "80", heading: "-30", pitch: "-45", hover: "5", photo: "true", pano: "true"});
-        expect(Core.parsePointForm(p, "alt").values).toEqual({height: 80, heading: -30, pitch: -45, hover: 5, photo: true, pano: true});
+        expect(p).toEqual({height: "80", heading: "-30", pitch: "-45", hover: "5", photo: "true", pano: "true", video: "stop"});
+        expect(Core.parsePointForm(p, "alt").values).toEqual({height: 80, heading: -30, pitch: -45, hover: 5, photo: true, pano: true, video: "stop"});
     });
 
     it("leaves blank what the point takes from the route", () => {
         form.writePoint(Core.newPoint(1, 2));
-        expect(form.readPoint()).toEqual({height: "", heading: "", pitch: "", hover: "", photo: "false", pano: "false"});
+        expect(form.readPoint()).toEqual({height: "", heading: "", pitch: "", hover: "", photo: "false", pano: "false", video: ""});
     });
 
     it("announces a change of the point, not of the route", () => {
@@ -198,7 +208,7 @@ describe("units", () => {
     it("leave degrees and seconds as they are", () => {
         form.writePoint({height: null, heading: 90, pitch: -60, photo: false, hover: 4});
         form.setUnits("imperial");
-        expect(form.readPoint()).toEqual({height: "", heading: "90", pitch: "-60", hover: "4", photo: "false", pano: "false"});
+        expect(form.readPoint()).toEqual({height: "", heading: "90", pitch: "-60", hover: "4", photo: "false", pano: "false", video: ""});
     });
 });
 

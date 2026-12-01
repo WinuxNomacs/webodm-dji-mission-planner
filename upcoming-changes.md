@@ -10,11 +10,9 @@ to its title.
 
 Chosen by the user from Phase 31's findings (2026-12-01), in this order; each planned with the user before it is built
 (the findings table in Phase 31's section has what each needs):
-1. **Phase 33: video start and stop at any waypoint**: not only from the first point to the last; Pilot 2's
-   `m4t-test-waypoint.kmz` then imports.
-2. **Phase 34: Take Photo (Fixed Angle)**: a photo at the angle the Gimbal view shows (`orientedShoot`); first, how
+1. **Phase 34: Take Photo (Fixed Angle)**: a photo at the angle the Gimbal view shows (`orientedShoot`); first, how
    Pilot 2 treats an `orientedFilePath` with no photo behind it.
-3. **Phase 35: Camera Zoom at a waypoint**: a focal length per point on the zoom camera, the Gimbal view's frame
+2. **Phase 35: Camera Zoom at a waypoint**: a focal length per point on the zoom camera, the Gimbal view's frame
    narrowing to it; the zoom cameras in `drones.json`, and the pano's Wide/Zoom choice (Phase 32, decision 3; a zoom
    pano adds 210 s).
 
@@ -62,6 +60,12 @@ the geoid grid, readable download errors, double downloads, and the remembered m
    access to it is withdrawn); revisit if a user meets one.
 
 **Done**
+- **Phase 33: video start and stop at any waypoint** (2026-12-01, `phase-33-video`): `missions/waypoints.py`
+  (`Point.video`, `check_video`, `video_segments`, the start and stop in `point_actions`, the pano warning),
+  `missions/kmz_import.py` (`read_video`), `missions/djifly.py`; the editor (`planner_core.js` `videoSegments`,
+  `waypoint_form.js`, `waypoint_planner.js` `showVideo` and the `mp-video` layer, the Video field in
+  `templates/waypoint_planner.html`, the marks in `planner.css`); tests `test_mission_waypoints.TestWaypointVideo`,
+  Jest, live check `.claude/skills/live-check/video_check.js`.
 - **Phase 32: Pano at a waypoint** (2026-12-01, `phase-32-pano`): `missions/waypoints.py` (`Point.pano`, `PANO_TIME`,
   `check_stops`, the `panoShot` in `point_actions`), `missions/kmz_import.py`, `missions/djifly.py`, `api.py` (the
   summary's `panos`); the editor (`planner_core.js` `panoStopError`, `waypoint_form.js`, `waypoint_planner.js`, the
@@ -1439,6 +1443,18 @@ aim, the stop added at the last point, the warning), the import of `m4t-test-way
 of a mid-route start and stop, and the round trip; Jest: `videoSegments` and its errors, the point form's field
 (hidden with the checkbox), clearing on ticking; the live check: Start and Stop on points, the legs and marks, the
 KMZ's groups, the error blocking Download.
+
+**Built** (2026-12-01):
+- As designed, but the legs are a teal band (9 px, 55 %) under the route's blue line, not red dashes: the first live
+  check showed red legs indistinguishable from the collision check's red line. The marks on the markers stay red (a
+  dot for Start, a square for Stop), the recording sign.
+- In 3D the legs stay on the ground (the route's 2D line hides once the route is drawn in the air), under it.
+- The alternation is checked in `waypoints.settings`, so the plan request refuses it too; the editor checks first
+  and shows the message in the side panel's errors (no request sent).
+- Import: a recording from the first point to the last reads back as the route's video, which is then written in
+  the route-wide form (its own groups), so that file is not the per-point one; it round-trips from there.
+- Checks: Django 786 (8 new, the refused-fixture test removed) with WebODM's plugin tests, Jest 551, ESLint, Ruff;
+  the live check, every check passed; its route deleted.
 
 ## Phase 32: Pano at a waypoint (requested 2026-12-01, planned the same day)
 
