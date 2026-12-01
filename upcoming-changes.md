@@ -8,9 +8,7 @@ to its title.
 
 **Up next**
 
-1. **Phase 31: review the waypoint actions against FlightHub 2's** (requested 2026-12-01): what the planner writes and
-   imports at a waypoint, against the actions FlightHub 2's waypoint editor offers; a list of gaps for the user to
-   choose from, not a build.
+Empty: the user picks from Phase 31's findings.
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
 commits, then make it public.
@@ -56,6 +54,8 @@ the geoid grid, readable download errors, double downloads, and the remembered m
    access to it is withdrawn); revisit if a user meets one.
 
 **Done**
+- **Phase 31: review the waypoint actions against FlightHub 2's** (2026-12-01): findings and a suggested order in its
+  section; no code.
 - **Phase 30: aim by dragging in the Gimbal view** (2026-12-01, `phase-30-drag-aim`): `public/gimbal_view.js`
   (`dragAim`, `turnAt`, `turnText`, the pane's `dragToAim`), `waypoint_planner.js` (`setGimbalHeading`, the target's
   `turn`), the cursor in `planner.css`; tests in `__tests__/gimbal_view.test.js`, the live check's drag steps.
@@ -1409,6 +1409,34 @@ FlightHub 2 mission using it (the user saves one per action, M4T; kept in `ignor
 
 **What it gives**: per action, what it does on the M4T/M4E, its WPML, whether Pilot 2 runs it, what the planner would
 need (form, export, import, Gimbal view), and a rough size; the user then picks phases. No code in this phase.
+
+**Findings** (2026-12-01). Sources: DJI's WPML reference in its own repo
+(https://raw.githubusercontent.com/dji-sdk/Cloud-API-Doc/master/docs/en/60.api-reference/00.dji-wpml/40.common-element.md,
+read 2026-12-01; developer.dji.com's page did not render), which predates the Matrice 4 (no enum 99, product columns
+up to the M3D); so for the M4T the evidence is the missions Pilot 2 and FlightHub 2 wrote for it: the fixtures
+(`TestWaypointRoute.kmz` and `m4t-test-waypoint.kmz`, both M4T, drone 99 / payload 89, from Pilot 2) and the user's
+FlightHub 2 file (`ignored/test-waypoint.kmz`, one point).
+
+| FlightHub 2 action | WPML | Seen for the M4T | The planner | What adding it needs | Size |
+|---|---|---|---|---|---|
+| Take Photo (Fixed Angle) | `orientedShoot`: aircraftHeading, gimbal pitch and yaw (yaw = the heading on the M3E/M3T), focalLength, payloadLensIndex, orientedPhotoMode (normalPhoto / lowLightSmartShooting), actionUUID, orientedFilePath, orientedCameraType | yes, Pilot 2 (`TestWaypointRoute.kmz`: camera type 89, a UUID and a file id, no file in the KMZ) | refused on import ("panoShot" first in that file) | a per-point photo kind: the angle the Gimbal view shows (heading, pitch), written as `orientedShoot` with new UUIDs; import maps it back. Unknown: what Pilot 2 does with an `orientedFilePath` it has no file for (the fixture's has none in the KMZ either) | M |
+| Pano | `panoShot`, panoShotSubMode `panoShot_360` (the only value), lens `wide` | yes, Pilot 2 (`TestWaypointRoute.kmz`, twice) | refused on import | a per-point "360 pano" tick (wide lens), export and import; the Gimbal view unchanged | S |
+| Start / Stop Recording | `startRecord`, `stopRecord` at any point | yes: Pilot 2 starts at points 1 and 2 and stops at the last (`m4t-test-waypoint.kmz`) | only first point to last; that fixture refused ("video starts at point 2") | per-point Start / Stop video, checked to alternate; import takes Pilot 2's repeated starts | M |
+| Timed / Distance Interval Shot, End Interval Shot | a `takePhoto` group with a `multipleTiming` / `multipleDistance` trigger over points start..end | the whole route only, so far (the fixtures) | whole route only | per-point start and end of interval photos; samples with a part-route interval needed first | M |
+| Camera Zoom | `zoom` (focalLength, mm) | yes, at every point (Pilot 2 and FlightHub 2: 24 mm, the wide camera) | read and dropped on import; not written | a per-point focal length (or zoom factor) on the M4T's zoom camera; the Gimbal view's frame narrows to it. Needs the zoom camera's lens range from `drones.json` | M |
+| Create Folder | `customDirName` (directoryName) | not seen | no | per-point folder name; a FlightHub sample first | S |
+| Record Current Attitude | probably `rotateYaw` + `gimbalRotate` (+ `zoom`), as the user's FlightHub file has (not confirmed which menu entry wrote it) | yes (the user's file) | the same values, set by the Gimbal view's drag (Phase 30) | nothing, unless zoom is added | none |
+| Hover, Aircraft Yaw, Gimbal Tilt, Take Photo, Add waypoint | `hover`, `rotateYaw`, `gimbalRotate`, `takePhoto` | yes | yes | - | - |
+| More | unknown | - | - | the menu's entries: a screenshot from the user | - |
+
+Also on the reference page: `focus` (point or area focus), `accurateShoot` ("Maintenance stop. orientedShoot is
+recommended."), `recordPointCloud` (M300/M350 lidar), `gimbalEvenlyRotate` (the planner writes it). Triggers:
+`reachPoint`, `betweenAdjacentPoints`, `multipleTiming`, `multipleDistance`; a group runs from
+`actionGroupStartIndex` to `actionGroupEndIndex` (equal: that point only), its actions in sequence.
+
+Suggested order (for the user to choose): Pano (small, sample in hand), Start / Stop video at any point (opens a
+refused Pilot 2 fixture), Take Photo (Fixed Angle) (fits the Gimbal view; the file id question first), Camera Zoom
+(with the Gimbal view's frame), then interval shots over part of the route and Create Folder once samples exist.
 
 ## Phase 30: aim by dragging in the Gimbal view (requested and planned 2026-12-01)
 
