@@ -134,6 +134,11 @@ and read the page's console messages. A KMZ is uploaded with `setInputFiles` on 
   marks, the teal legs counted on the map's canvas, the KMZ's groups), a second Start refused with Download off, the
   route-wide video clearing the marks and hiding the field, a Start alone stopped at the last point, the saved points.
   Deletes its route.
+- Fixed-angle photos (Phase 34): `shots_check.js` (beside this file; how to run it in its first lines): an ALT waypoint
+  route along the route at the pano samples' place, the Gimbal view open on point 2: a photo from "+ Photo at this
+  angle", aimed by a drag (it turns along the route too), "Point" back to the point's aim, a second from the panel's Add
+  with its pitch typed, the marker's badge, the KMZ's `orientedShoot`s and the gimbal set back, Fly through refused, a
+  photo removed, the saved points; screenshots of the pane and the panel. Deletes its route.
 - The 360 pano (Phase 32): `pano_check.js` (beside this file; how to run it in its first lines): an ALT waypoint route
   at the pano samples' (moved) place, the tick on point 2 (its marker, the summary bar and table), the KMZ's group,
   "Fly through" blocking Download with the message (KML and Save still work), the saved point, and no tick for a DJI

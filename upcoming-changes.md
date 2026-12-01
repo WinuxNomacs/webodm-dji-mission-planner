@@ -10,9 +10,7 @@ to its title.
 
 Chosen by the user from Phase 31's findings (2026-12-01), in this order; each planned with the user before it is built
 (the findings table in Phase 31's section has what each needs):
-1. **Phase 34: Take Photo (Fixed Angle)**: several photos per point, each at its own heading and pitch, aimed in the
-   Gimbal view (`orientedShoot`); planned 2026-12-01.
-2. **Phase 35: Camera Zoom at a waypoint**: a focal length per point on the zoom camera, the Gimbal view's frame
+1. **Phase 35: Camera Zoom at a waypoint**: a focal length per point on the zoom camera, the Gimbal view's frame
    narrowing to it; the zoom cameras in `drones.json`, and the pano's Wide/Zoom choice (Phase 32, decision 3; a zoom
    pano adds 210 s).
 
@@ -60,6 +58,13 @@ the geoid grid, readable download errors, double downloads, and the remembered m
    access to it is withdrawn); revisit if a user meets one.
 
 **Done**
+- **Phase 34: fixed-angle photos at a waypoint** (2026-12-01, `phase-34-fixed-angle`): `missions/waypoints.py`
+  (`Point.shots`, `Shot`, `shots_of`, `oriented_shoot`, `held_heading`, `wide_focal_length`, `check_stops`),
+  `missions/kmz_import.py` (`orientedShoot` read as a shot), `missions/djifly.py`, `api.py` (the summary's `shots`);
+  the editor (`planner_core.js` `stopError` and the point's `shots`, `waypoint_form.js` the rows, `gimbal_view.js` the
+  photo buttons and `shotTarget`, `waypoint_planner.js` `addShot`, `showShot`, `setShot`, the marker's badge, the list
+  in `templates/waypoint_planner.html`). Tests: `test_mission_waypoints.TestWaypointShots`, Jest (core, form, Gimbal
+  view), live `shots_check.js`; fixture `m4t-wp-fixed-angle.kmz`.
 - **Phase 33: video start and stop at any waypoint** (2026-12-01, `phase-33-video`): `missions/waypoints.py`
   (`Point.video`, `check_video`, `video_segments`, the start and stop in `point_actions`, the pano warning),
   `missions/kmz_import.py` (`read_video`), `missions/djifly.py`; the editor (`planner_core.js` `videoSegments`,
@@ -1456,6 +1461,20 @@ parameters against the samples', the order, the aim after), the import of `TestW
 the zoom shot refused; Jest: the form's rows, the Gimbal view's shot target (drag and wheel write the shot, sideways
 in every mode), the request body; the live check: add shots from the Gimbal view and the panel, aim by dragging, the
 KMZ's actions, the saved route.
+
+**Built** (2026-12-01):
+- As designed. The aim after the shots is written even when the point takes no photo of its own (the gimbal and,
+  set per point, the aircraft would otherwise keep the last shot's angle for the points after it); under Toward POI
+  only the heading's part is left out, the steady gimbal easing the pitch from there. On import, a heading so written
+  at a point that had none of its own becomes that point's (the same flight).
+- The new photo from "+ Photo at this angle" takes the angle shown, so with a photo picked it starts as a copy of it.
+  Adding from the view or the panel selects the view's point (with no point selected the view shows point 1).
+- A marker with shots looks like a photo point and carries their count in a teal badge under it.
+- `focalLength` comes from `drones.json`'s wide camera, rounded: 24 for the M4T and the M4E as both samples write;
+  24 for most drones in `drones.json`, 25 for the M300/M350's H30 and 29 for their H20N (its sensor size as listed
+  there), unchecked against files from those drones.
+- Checks: Django (10 new in `TestWaypointShots`; the refusal of `TestWaypointRoute.kmz` removed), Jest 563, ESLint,
+  Ruff; the live check, every check passed; its route deleted.
 
 ## Phase 33: video start and stop at any waypoint (requested 2026-12-01, planned the same day)
 

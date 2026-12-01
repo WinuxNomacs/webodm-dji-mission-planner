@@ -151,6 +151,24 @@ describe("a drag in the view", () => {
     });
 });
 
+describe("a fixed-angle photo in the view", () => {
+    it("is a target of its own, its heading and pitch set, turned whatever the route's heading", () => {
+        expect(G.shotTarget({heading: -90, pitch: -12.5}, 2)).toEqual({heading: {heading: 270, set: true},
+            pitch: {pitch: -12.5, target: "shot", from: 2}, turn: {mode: "shot", from: 2, set: true}});
+    });
+
+    it("is added at the angle the view shows, to a tenth of a degree, straight down where no pitch is set", () => {
+        expect(G.shotAim({heading: {heading: 270.04, set: true}, pitch: {pitch: -45.06}})).toEqual({heading: -90, pitch: -45.1});
+        expect(G.shotAim({heading: {heading: 12, set: false}, pitch: {pitch: null}})).toEqual({heading: 12, pitch: -90});
+    });
+
+    it("names itself in the lines under the view", () => {
+        expect(G.viewText(1, -10, {heading: 270, set: true}, 0)).toBe("Point 2, photo 1: gimbal -10°, facing 270° W");
+        expect(G.sourceText({pitch: -10, target: "shot", from: 0})).toBe("Fixed-angle photo 1: drag or scroll to aim it");
+        expect(G.turnText({mode: "shot", from: 0, set: true})).toMatch(/turns to the photo's heading/);
+    });
+});
+
 describe("the scroll wheel", () => {
     it("tilts one step a notch, up when scrolled up, whatever the notch's size in pixels", () => {
         const rest = {};
@@ -266,7 +284,7 @@ function editorMap() {
 }
 
 describe("the Gimbal view's pane", () => {
-    let container, ML, main, pitches, headings, toggles, target, version;
+    let container, ML, main, pitches, headings, toggles, target, version, shotPicks, added;
     const flush = () => new Promise(r => setTimeout(r, 0));
 
     beforeEach(() => {
@@ -277,6 +295,8 @@ describe("the Gimbal view's pane", () => {
         pitches = [];
         headings = [];
         toggles = [];
+        shotPicks = [];
+        added = [];
         version = 1;
         target = {index: 1, lng: -79, lat: 41.001, asl: 260, heading: {heading: 90, set: true}, pitch: {pitch: -45, target: "point", from: 0},
                   turn: {mode: "manually", from: 1, set: true}};
@@ -290,7 +310,9 @@ describe("the Gimbal view's pane", () => {
             target: () => target,
             groundAt: () => Promise.resolve(210),
             onPitch: (p, t, from) => pitches.push([p, t, from]),
-            onHeading: (h, from) => headings.push([h, from]),
+            onHeading: (h, from, mode) => headings.push(mode === "shot" ? [h, from, mode] : [h, from]),
+            onShot: k => shotPicks.push(k),
+            onAddShot: aim => added.push(aim),
             onToggle: open => toggles.push(open)
         });
     }
@@ -379,6 +401,49 @@ describe("the Gimbal view's pane", () => {
         expect(pitches.length).toBeGreaterThan(0);
         expect(headings).toEqual([]);
         expect(container.querySelector(".mp-gimbal-turn").textContent).toMatch(/Set per point/);
+    });
+
+    it("offers a button for the point, one for each fixed-angle photo and one to add a photo at the angle shown", () => {
+        target = Object.assign({}, target, {shots: {count: 2, selected: null, max: 50}});
+        const view = create();
+        view.open();
+        const buttons = () => [...container.querySelectorAll(".mp-gimbal-shots button")];
+        expect(buttons().map(b => b.textContent)).toEqual(["Point", "1", "2", "+ Photo at this angle"]);
+        expect(buttons()[0].classList.contains("active")).toBe(true);
+        buttons()[2].click();
+        buttons()[0].click();
+        buttons()[3].click();
+        expect(shotPicks).toEqual([1, null]);
+        expect(added).toEqual([{heading: 90, pitch: -45}]);
+        target = Object.assign({}, target, {shots: {count: 50, selected: 49, max: 50}});
+        view.update();
+        expect(buttons()[50].classList.contains("active")).toBe(true);
+        expect(buttons()[51].disabled).toBe(true);
+    });
+
+    it("shows no photo buttons where the route offers none", () => {
+        const view = create();
+        view.open();
+        expect(container.querySelector(".mp-gimbal-shots").hidden).toBe(true);
+    });
+
+    it("aims a fixed-angle photo picked, side to side whatever the route's heading", () => {
+        target = Object.assign({}, target, {shots: {count: 1, selected: 0, max: 50}},
+                               G.shotTarget({heading: -90, pitch: -10}, 0));
+        const view = create();
+        view.open();
+        ML.maps[0].handlers.load();
+        expect(ML.maps[0].jumps[ML.maps[0].jumps.length - 1].bearing).toBe(270);
+        expect(container.querySelector(".mp-gimbal-text").textContent).toBe("Point 2, photo 1: gimbal -10°, facing 270° W");
+        expect(container.querySelector(".mp-gimbal-source").textContent).toBe("Fixed-angle photo 1: drag or scroll to aim it");
+        expect(container.querySelector(".mp-gimbal-turn").textContent).toMatch(/turns to the photo's heading/);
+        const deg = G.squareFov(G.viewCameras(M4T, true, false)) / G.SIZE;
+        drag(40, 20);
+        const last = (list) => list[list.length - 1];
+        expect(last(pitches)).toEqual([Math.round((-10 - 20 * deg) * 10) / 10, "shot", 0]);
+        expect(last(headings)).toEqual([Math.round((-90 + 40 * deg) * 10) / 10, 0, "shot"]);
+        container.querySelector(".mp-gimbal-body").dispatchEvent(new WheelEvent("wheel", {deltaY: -100, bubbles: true, cancelable: true}));
+        expect(last(pitches)).toEqual([-9, "shot", 0]);
     });
 
     it("says it waits for the route's heights rather than placing the camera without them", () => {

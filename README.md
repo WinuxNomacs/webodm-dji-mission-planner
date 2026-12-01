@@ -99,6 +99,12 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
     Video is recorded from the first point to the last (Over the route), or, with that unticked, started and stopped
     at points (the point panel's Video: Start / Stop, alternating; a video never stopped stops at the last point). The
     recorded legs show as a teal band under the route's line, and the Start and Stop points carry a small red mark.
+    A point can also take **fixed-angle photos** (Pilot 2 drones): any number up to 50, each at its own heading and
+    gimbal pitch, taken in order after the turn, tilt and pano (the aircraft turns to each, whatever the route's
+    heading), then the aircraft is aimed back at the point's heading and pitch for its own photo and the next points.
+    Add one in the point panel or with the Gimbal view's "+ Photo at this angle", aim it by dragging in the view or type
+    its angles. They are written as FlightHub 2 and Pilot 2 write "Take Photo (Fixed Angle)" (`orientedShoot`), count
+    as photos, show as a badge under the point, and need "Stop and turn" as a pano does.
   - **Slope**: a steep face (an embankment, a dam, a quarry wall) mapped square-on in level lines.
   - **Geometric**: a building or other block mapped all round in level loops, its roof too.
 - **Heights:** above the takeoff point, above sea level, or above the ground (the aircraft follows the terrain,
@@ -207,7 +213,10 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
   else that of the last point before it that sets one; along the route or toward a POI the view says how to turn).
   Scrolling tilts the gimbal a degree a notch (5 with Shift), from -90 to 35. The pitch goes, as if typed, into the
   setting it comes from: the route's Gimbal pitch while no point up to the shown one sets its own, else the own pitch
-  of the last point that does. The lines under the view name both settings, and a field lights up when it changes. Its ground is as fine as the 3D view's, so the lidar's buildings and trees
+  of the last point that does. The lines under the view name both settings, and a field lights up when it changes.
+  Under the view, "Point" shows the point's own aim and a numbered button each of its fixed-angle photos: one picked is
+  shown at its angle and dragging or scrolling aims it (sideways too, in every heading mode); "+ Photo at this angle"
+  adds one at the angle shown. Its ground is as fine as the 3D view's, so the lidar's buildings and trees
   stand up. While it is open, the photo's footprint is outlined on the map. Drag it by its title to move it. It is a rendering of the map,
   not a camera preview: looking well down it is close; near the horizon trees are blobs and walls have no faces.
 

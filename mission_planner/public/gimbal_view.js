@@ -3,6 +3,8 @@
 // camera is put at the point's height above sea level). Crosshairs at the middle, the photo's frame (and the thermal
 // camera's, narrower, when it is chosen), the horizon where it falls, and a dial with the pitch; the scroll wheel in the
 // pane tilts the gimbal. The camera's footprint on the ground is outlined on the main map while the pane is open.
+// Under the view, a button for the point's aim and one for each of its fixed-angle photos: a photo picked is shown and
+// aimed in its place (side to side in every heading mode: the aircraft turns for it).
 // It is a rendering of the map, not a camera preview: near the horizon the lidar surface (one height per cell) draws
 // trees as blobs and walls without faces. Plain ES5; the pure parts are exported for the tests.
 (function (root) {
@@ -177,21 +179,36 @@
     var COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
     function compass(deg) { return COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8]; }
 
-    // The pane's line under the view
-    function viewText(index, pitch, heading) {
+    // The pane's line under the view; shot: the fixed-angle photo shown (its index), or none
+    function viewText(index, pitch, heading, shot) {
         var p = isNumber(pitch) ? "gimbal " + Math.round(pitch) + "°" : "gimbal not set (shown straight down)";
         var h = "facing " + Math.round(heading.heading) % 360 + "° " + compass(heading.heading) + (heading.set ? "" : " (a guess)");
-        return "Point " + (index + 1) + ": " + p + ", " + h;
+        return "Point " + (index + 1) + (isNumber(shot) ? ", photo " + (shot + 1) : "") + ": " + p + ", " + h;
+    }
+
+    // A fixed-angle photo as the view's target: its heading and pitch, which the wheel and a drag change (target and
+    // turn "shot", `from` its index). {heading, pitch, turn}, as headingAt, pitchAt and turnAt give them for the point
+    function shotTarget(shot, k) {
+        return {heading: {heading: ((shot.heading % 360) + 360) % 360, set: true},
+                pitch: {pitch: shot.pitch, target: "shot", from: k}, turn: {mode: "shot", from: k, set: true}};
+    }
+
+    // The aim a new fixed-angle photo takes from the view's target: what it shows, to a tenth of a degree (a pitch not
+    // set yet: straight down, as shown)
+    function shotAim(t) {
+        return {heading: tenth(signedDegrees(t.heading.heading)), pitch: isNumber(t.pitch.pitch) ? tenth(t.pitch.pitch) : MIN_PITCH};
     }
 
     // The pane's line naming the setting the pitch comes from (pitchAt's), which the wheel changes
     function sourceText(pitch) {
+        if (pitch.target === "shot") return "Fixed-angle photo " + (pitch.from + 1) + ": drag or scroll to aim it";
         if (pitch.target === "point") return "Pitch from point " + (pitch.from + 1) + "'s own";
         return isNumber(pitch.pitch) ? "Pitch from the route's Gimbal pitch" : "Pitch not set: the view sets the route's Gimbal pitch";
     }
 
     // The pane's line naming the heading a sideways drag changes (turnAt's), or how to turn where it does not
     function turnText(turn) {
+        if (turn.mode === "shot") return "The aircraft turns to the photo's heading, whatever the route's";
         if (turn.mode === "towardPOI") return "Heading toward the POI: move its marker to turn";
         if (turn.mode !== "manually" || turn.from === null) return "Heading along the route: to turn, set Heading to Set per point";
         return turn.set ? "Heading from point " + (turn.from + 1) + "'s own: drag sideways to turn"
@@ -211,13 +228,17 @@
     //        demSource() (the 3D view's elevation source spec), copied: [source ids of the editor's map to show, in order],
     //        route3d(paneMap, onFrame) -> a route_3d instance on the pane's map (the route in the air, without its discs:
     //        the overlay numbers the points) or null, air() -> {air, takeoff},
-    //        onPitch(pitch, target, from) (the wheel or a drag set a pitch: pitchAt's target and from), onHeading(heading, from) (a drag
-    //        set the heading of point `from`: turnAt's), target().turn: turnAt(...), onToggle(open), before (the editor map's layer the footprint goes under)}
+    //        onPitch(pitch, target, from) (the wheel or a drag set a pitch: pitchAt's target and from), onHeading(heading, from, mode) (a drag
+    //        set the heading of point `from`, or of fixed-angle photo `from` when mode is "shot": turnAt's), target().turn: turnAt(...),
+    //        target().shots: null (none offered) or {count, selected (index or null), max}, onShot(k) (a photo's button,
+    //        null: the point's), onAddShot(aim) (the add button: {heading, pitch} of the view), onToggle(open),
+    //        before (the editor map's layer the footprint goes under)}
     // Returns {open(), close(), toggle(), isOpen(), update() (the point, its pitch or heading, or the route changed),
     //          sync() (the editor's layers changed)}
     function createGimbalView(opts) {
         var doc = opts.doc, M = opts.maplibregl, main = opts.map;
         var pane = null, paneMap = null, overlay = null, footer = null, source = null, turnLine = null, message = null, loaded = false, open = false;
+        var shotBar = null, shownShots = null;
         var route = null, shownAir = null, shownTakeoff = null, rest = {px: 0}, footprintRun = 0, last = null, sources = {};
 
         function el(tag, cls, parent) {
@@ -251,10 +272,14 @@
             body.appendChild(overlay);
             message = el("div", "mp-gimbal-message", body);
             message.hidden = true;
+            shotBar = el("div", "mp-gimbal-shots", pane);
+            shotBar.hidden = true;
+            shotBar.addEventListener("click", onShotButton);
             footer = el("div", "mp-gimbal-text", pane);
             source = el("div", "mp-gimbal-source", pane);
             turnLine = el("div", "mp-gimbal-turn", pane);
             var hint = el("div", "mp-gimbal-hint", pane);
+            hint.title = "Pick a fixed-angle photo below the view to aim it instead of the point";
             hint.textContent = "Drag to aim; scroll to tilt (Shift: 5° a notch). A rendering of the map, not a camera preview.";
 
             // the editor's map neither pans nor zooms under the pane
@@ -307,7 +332,7 @@
                 if (aim.pitch !== start.shownPitch) { start.shownPitch = aim.pitch; opts.onPitch(aim.pitch, start.target, start.from); }
                 if (aim.heading !== null && aim.heading !== start.shownHeading && opts.onHeading) {
                     start.shownHeading = aim.heading;
-                    opts.onHeading(aim.heading, start.turnFrom);
+                    opts.onHeading(aim.heading, start.turnFrom, start.turnMode);
                 }
             }
             body.addEventListener("pointerdown", function (e) {
@@ -317,7 +342,7 @@
                 e.preventDefault();
                 var turnFrom = t.turn ? t.turn.from : null;
                 start = {x: e.clientX, y: e.clientY, pitch: t.pitch.pitch, target: t.pitch.target, from: t.pitch.from,
-                         heading: turnFrom === null ? null : t.heading.heading, turnFrom: turnFrom,
+                         heading: turnFrom === null ? null : t.heading.heading, turnFrom: turnFrom, turnMode: t.turn ? t.turn.mode : null,
                          shownPitch: t.pitch.pitch, shownHeading: null};
                 start.shownHeading = start.heading === null ? null : tenth(signedDegrees(start.heading));
                 if (body.setPointerCapture && e.pointerId !== undefined) { try { body.setPointerCapture(e.pointerId); } catch (err) { /* the drag still works inside the pane */ } }
@@ -338,6 +363,37 @@
             }
             body.addEventListener("pointerup", end);
             body.addEventListener("pointercancel", function () { end(null); });
+        }
+
+        // The buttons under the view: the point's aim, each fixed-angle photo, and one to add a photo at the view's angle
+        function showShots(shots) {
+            if (!shotBar) return;
+            var key = shots ? JSON.stringify(shots) : null;
+            if (key === shownShots) return;
+            shownShots = key;
+            shotBar.hidden = !shots;
+            while (shotBar.firstChild) shotBar.removeChild(shotBar.firstChild);
+            if (!shots) return;
+            function button(text, value, title, active) {
+                var b = el("button", "btn btn-default btn-xs" + (active ? " active" : ""), shotBar);
+                b.type = "button";
+                b.textContent = text;
+                b.title = title;
+                b.setAttribute("data-shot", value);
+                return b;
+            }
+            button("Point", "point", "The point's own heading and pitch", shots.selected === null);
+            for (var k = 0; k < shots.count; k++) button(String(k + 1), String(k), "Fixed-angle photo " + (k + 1) + ": shown and aimed here", shots.selected === k);
+            var add = button("+ Photo at this angle", "add", "A fixed-angle photo at the angle shown, then aimed by dragging", false);
+            add.disabled = shots.count >= shots.max;
+        }
+
+        function onShotButton(e) {
+            var b = e.target.closest ? e.target.closest("button") : null;
+            if (!b || b.disabled) return;
+            var value = b.getAttribute("data-shot"), t = opts.target();
+            if (value === "add") { if (t && opts.onAddShot) opts.onAddShot(shotAim(t)); return; }
+            if (opts.onShot) opts.onShot(value === "point" ? null : parseInt(value, 10));
         }
 
         function onWheel(e) {
@@ -406,9 +462,10 @@
                     route.setAir(a.air, a.takeoff);
                 }
             }
+            showShots(t ? t.shots || null : null);
             if (!t) { setText(""); setMessage("Add a point to the route to see the view from it."); drawOverlay(null); showFootprint(null); return; }
             var pitch = isNumber(t.pitch.pitch) ? t.pitch.pitch : MIN_PITCH;
-            setText(viewText(t.index, t.pitch.pitch, t.heading), sourceText(t.pitch), t.turn ? turnText(t.turn) : "");
+            setText(viewText(t.index, t.pitch.pitch, t.heading, t.shots ? t.shots.selected : null), sourceText(t.pitch), t.turn ? turnText(t.turn) : "");
             if (!isNumber(t.asl)) {
                 setMessage("Waiting for the route's heights: the view needs the plan (and, in ASL, the takeoff point's ground height).");
                 drawOverlay(null);
@@ -551,7 +608,7 @@
     }
 
     var api = {createGimbalView: createGimbalView, mapPitch: mapPitch, cameraFov: cameraFov, viewCameras: viewCameras,
-               squareFov: squareFov, frameRect: frameRect, headingAt: headingAt, turnAt: turnAt, dragAim: dragAim, turnText: turnText, pitchAt: pitchAt, wheelSteps: wheelSteps,
+               squareFov: squareFov, frameRect: frameRect, headingAt: headingAt, turnAt: turnAt, dragAim: dragAim, shotTarget: shotTarget, shotAim: shotAim, turnText: turnText, pitchAt: pitchAt, wheelSteps: wheelSteps,
                stepPitch: stepPitch, horizonY: horizonY, footprint: footprint, compass: compass, viewText: viewText, sourceText: sourceText,
                dialPoint: dialPoint, MIN_PITCH: MIN_PITCH, MAX_PITCH: MAX_PITCH, SIZE: SIZE, FOOTPRINT: FOOTPRINT};
     root.MissionPlannerGimbalView = api;

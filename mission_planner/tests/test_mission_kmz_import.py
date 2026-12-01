@@ -255,7 +255,7 @@ class TestReadingPilot2Samples(SimpleTestCase):
         refused = {
             "m4e-test-area.kmz": "Smart Oblique", "m4e-test-area-alt50m-gsd1.41cm-ogsd1.99cm.kmz": "Smart Oblique",
             "m4t-test-area-alt15m-gsd0.62cm-ogsd0.88cm.kmz": "Smart Oblique", "HomerunObliqueII.kmz": "Smart Oblique",
-            "Homerun-Smart4e.kmz": "Smart 3D", "TestWaypointRoute.kmz": "orientedShoot",
+            "Homerun-Smart4e.kmz": "Smart 3D",
             "m4t-test-poi.kmz": r"heading mode \(fixed\)", "m4t-test-poi-toward-poi.kmz": r"heading mode \(fixed\)",
             "m4t-test-patrol.kmz": "patrol",
         }

@@ -47,6 +47,14 @@
             <div class="checkbox"{% if drone.app == "djifly" %} hidden{% endif %}>
                 <label title="A 360 panorama on the wide camera, after the turn and tilt (about 50 s); the aircraft must stop at the point"><input type="checkbox" id="mp-point-pano" name="pano"> 360 pano</label>
             </div>
+            <div class="form-group mp-shots" id="mp-point-shots-block"{% if drone.app == "djifly" %} hidden{% endif %}>
+                <div class="mp-shots-head">
+                    <label title="Photos taken at the point, each at its own heading and pitch, after the turn, tilt and pano; the aircraft turns to each and must stop at the point">Fixed-angle photos</label>
+                    <button type="button" class="btn btn-default btn-xs" id="mp-point-shot-add" title="A photo at the angle the Gimbal view shows from this point; aim it there by dragging"><i class="fa fa-plus"></i> Add</button>
+                </div>
+                <div class="mp-shot-cols" id="mp-point-shots-cols" hidden><span></span><span>Heading (&deg;)</span><span>Pitch (&deg;)</span><span></span></div>
+                <div id="mp-point-shots"></div>
+            </div>
             <div{% if drone.app == "djifly" %} hidden{% endif %}>
                 <div class="form-group" id="mp-point-video-row">
                     <label for="mp-point-video">Video</label>
