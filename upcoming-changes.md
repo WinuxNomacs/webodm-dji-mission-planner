@@ -1433,6 +1433,8 @@ typed in the point panel.
    (FlightHub writes one there; the planner does not).
 2. Dragging grabs the scene: the spot under the pointer stays under it (drag left and the view turns right, drag up
    and the camera tilts down).
+   Replaced 2026-12-01 after the user tried it ("the camera control feels backward"): the camera follows the pointer,
+   drag right and it turns right, drag up and it tilts up (as the wheel does, and FlightHub 2's viewer).
 3. Under "Toward POI" a sideways drag does nothing (the POI marker aims the aircraft); up and down still sets the pitch.
 
 **Design:**
@@ -1461,6 +1463,8 @@ headings, the setting a heading comes from); the live check (`gimbal_view_check.
 - The lines under the view: "Pitch from ..." and "Heading from point 4's own: drag sideways to turn" (along the route:
   "to turn, set Heading to Set per point"; toward the POI: "move its marker to turn"). The pitch line's wording
   changed from Phase 29's fix ("From the route's Gimbal pitch: scrolling changes it").
+- Fixed the same day (`fix-drag-direction`): the drag's direction flipped to the camera following the pointer
+  (decision 2's replacement); the live check's drags now tilt up to -36 and turn point 4 left to 162.1.
 - Checks: Jest 546 (9 new), ESLint; the live check, lidar on at TestAreaRoute's place and off at the oblique sample's,
   every check passed (point 4, reached flying south, dragged 80 px left: -162.1, that is 198 degrees); its routes
   deleted.

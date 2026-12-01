@@ -135,19 +135,19 @@ describe("the heading a sideways drag changes", () => {
 describe("a drag in the view", () => {
     const fov = 80, size = 320;    // a quarter of a degree a pixel
 
-    it("grabs the scene: dragged up the camera tilts down, dragged left it turns right", () => {
-        expect(G.dragAim({pitch: -45, heading: 90}, -40, -20, fov, size)).toEqual({pitch: -50, heading: 100});
-        expect(G.dragAim({pitch: -45, heading: 90}, 40, 20, fov, size)).toEqual({pitch: -40, heading: 80});
+    it("points the camera: dragged up it tilts up, dragged right it turns right", () => {
+        expect(G.dragAim({pitch: -45, heading: 90}, 40, -20, fov, size)).toEqual({pitch: -40, heading: 100});
+        expect(G.dragAim({pitch: -45, heading: 90}, -40, 20, fov, size)).toEqual({pitch: -50, heading: 80});
     });
 
     it("keeps a tenth of a degree, the pitch in the gimbal's range and the heading from -180 to 180", () => {
-        expect(G.dragAim({pitch: -45, heading: 90}, 1.2, 1.2, fov, size)).toEqual({pitch: -44.7, heading: 89.7});
-        expect(G.dragAim({pitch: -80, heading: 175}, -40, -100, fov, size)).toEqual({pitch: -90, heading: -175});
-        expect(G.dragAim({pitch: 30, heading: -175}, 40, 100, fov, size)).toEqual({pitch: 35, heading: 175});
+        expect(G.dragAim({pitch: -45, heading: 90}, 1.2, 1.2, fov, size)).toEqual({pitch: -45.3, heading: 90.3});
+        expect(G.dragAim({pitch: -80, heading: 175}, 40, 100, fov, size)).toEqual({pitch: -90, heading: -175});
+        expect(G.dragAim({pitch: 30, heading: -175}, -40, -100, fov, size)).toEqual({pitch: 35, heading: 175});
     });
 
     it("starts a pitch not set yet straight down, and leaves a heading it may not turn", () => {
-        expect(G.dragAim({pitch: null, heading: null}, -40, 20, fov, size)).toEqual({pitch: -85, heading: null});
+        expect(G.dragAim({pitch: null, heading: null}, -40, -20, fov, size)).toEqual({pitch: -85, heading: null});
     });
 });
 
@@ -364,9 +364,9 @@ describe("the Gimbal view's pane", () => {
         const deg = G.squareFov(G.viewCameras(M4T, true, false)) / G.SIZE;
         drag(-20, -40);
         const last = (list) => list[list.length - 1];
-        expect(last(pitches)[0]).toBeCloseTo(Math.round((-45 - 40 * deg) * 10) / 10, 9);
+        expect(last(pitches)[0]).toBeCloseTo(Math.round((-45 + 40 * deg) * 10) / 10, 9);
         expect(last(pitches).slice(1)).toEqual(["point", 0]);
-        expect(last(headings)[0]).toBeCloseTo(Math.round((90 + 20 * deg) * 10) / 10, 9);
+        expect(last(headings)[0]).toBeCloseTo(Math.round((90 - 20 * deg) * 10) / 10, 9);
         expect(last(headings)[1]).toBe(1);
     });
 
