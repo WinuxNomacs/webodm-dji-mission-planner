@@ -168,7 +168,7 @@ class TestWaypointPilot2Samples(SimpleTestCase):
         with self.assertRaisesRegex(KmzImportError, "The video starts at point 2: the planner records it from the first "
                                                     "point to the last"):
             read_kmz_route(sample("m4t-test-waypoint.kmz"), "x")
-        with self.assertRaisesRegex(KmzImportError, r"panoShot \(points 1, 3\); orientedShoot \(point 1\)"):
+        with self.assertRaisesRegex(KmzImportError, r"actions the planner cannot write yet: orientedShoot \(point 1\)\."):
             read_kmz_route(sample("TestWaypointRoute.kmz"), "x")
 
 
@@ -289,6 +289,97 @@ class TestPoiRoutes(SimpleTestCase):
                             "gimbalPitchAngle", "gimbalPitchRotateAngle", "gimbalRotateTime", "gimbalHeadingYawBase",
                             "actionTriggerParam", "fileSuffix", "payloadLensIndex", "positioningType"):
                     self.assertEqual(wpml_values(ours, tag, name), wpml_values(theirs, tag, name), tag)
+
+
+def pano_points():
+    points = square(3)
+    points[1].update(pano=True)
+    return points
+
+
+def pano_params(data, name="wpmz/waylines.wpml"):
+    """Each panoShot's parameters in the file"""
+    out = []
+    for a in re.findall(r"<wpml:action>(.*?)</wpml:action>", files(data)[name].decode(), re.S):
+        if "<wpml:actionActuatorFunc>panoShot<" in a:
+            out.append(dict(re.findall(r"<wpml:(\w+)>([^<]*)</wpml:\w+>", a.split("actionActuatorFuncParam>", 1)[1])))
+    return out
+
+
+class TestWaypointPano(SimpleTestCase):
+    def test_the_users_samples_import_a_wide_pano_at_its_point_and_refuse_a_zoom_one(self):
+        _, _, none = read_kmz_route(sample("m4t-wp-no-pano.kmz"), "x")
+        self.assertEqual([p["pano"] for p in none["points"]], [False, False, False])
+        _, _, wide = read_kmz_route(sample("m4t-wp-pano-wide.kmz"), "x")
+        self.assertEqual([p["pano"] for p in wide["points"]], [False, True, False])
+        with self.assertRaisesRegex(KmzImportError, "The pano at point 2 is taken with the zoom camera"):
+            read_kmz_route(sample("m4t-wp-pano-zoom.kmz"), "x")
+
+    def test_a_pano_adds_the_50_seconds_the_samples_say_to_the_flight_time(self):
+        # (the route itself the app gives 18.05 s, the planner 12.2 s: its estimate at 10 m/s, not the pano's)
+        ours, theirs = [], []
+        for name in ("m4t-wp-no-pano.kmz", "m4t-wp-pano-wide.kmz"):
+            _, _, b = read_kmz_route(sample(name), "x")
+            ours.append(waypoints.plan(mission_planner_api.parse_waypoint_settings(b)).duration)
+            theirs.append(float(wpml_values(sample(name), "duration")[0]))
+        self.assertAlmostEqual(theirs[1] - theirs[0], 50.0, places=3)
+        self.assertAlmostEqual(ours[1] - ours[0], waypoints.PANO_TIME, places=6)
+        self.assertEqual(waypoints.PANO_TIME, 50.0)
+
+    def test_a_pano_is_taken_after_the_aim_and_hover_with_the_samples_parameters(self):
+        points = pano_points()
+        points[1].update(heading=30, pitch=-20, hover=2)
+        data = waypoints.build_kmz(route(points=points), now=NOW)
+        for name in ("wpmz/template.kml", "wpmz/waylines.wpml"):
+            point2 = [a for a in actions(data, name) if a[0] == "reachPoint" and a[1] == 1][0]
+            self.assertEqual(point2[3], ["rotateYaw", "gimbalRotate", "hover", "panoShot"])
+        theirs = pano_params(sample("m4t-wp-pano-wide.kmz"))[0]
+        ours = pano_params(data)[0]
+        self.assertEqual(list(ours), list(theirs))
+        self.assertEqual({k: v for k, v in ours.items() if k != "actionUUID"},
+                         {k: v for k, v in theirs.items() if k != "actionUUID"})
+        self.assertRegex(ours["actionUUID"], r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+        self.assertEqual(pano_params(data, "wpmz/template.kml")[0]["actionUUID"], ours["actionUUID"])
+
+    def test_a_photo_after_a_pano_is_aimed_again_first(self):
+        points = pano_points()
+        points[1].update(heading=30, pitch=-20, photo=True)
+        data = waypoints.build_kmz(route(points=points), now=NOW)
+        point2 = [a for a in actions(data) if a[0] == "reachPoint" and a[1] == 1][0]
+        self.assertEqual(point2[3], ["rotateYaw", "gimbalRotate", "panoShot", "rotateYaw", "gimbalRotate", "takePhoto"])
+        self.assertEqual(wpml_values(data, "gimbalPitchRotateAngle")[-2:], ["-20", "-20"])
+
+    def test_a_pano_needs_stop_and_turn_except_at_the_ends(self):
+        for turn in ("pass", "curve"):
+            s = route(points=pano_points(), turn_mode=turn)
+            waypoints.plan(s)       # it plans and saves
+            with self.assertRaisesRegex(ExportError, r"A pano needs the aircraft to stop: choose Stop and turn at the "
+                                                     r"points \(point 2\)"):
+                waypoints.build_kmz(s, now=NOW)
+        ends = square(3)
+        ends[0].update(pano=True)
+        ends[2].update(pano=True)
+        waypoints.build_kmz(route(points=ends, turn_mode="pass"), now=NOW)
+
+    def test_a_pano_is_on_or_off_and_counted_in_the_summary(self):
+        points = pano_points()
+        points[1]["pano"] = "yes"
+        with self.assertRaisesRegex(ExportError, "The pano at point 2 must be on or off"):
+            route(points=points)
+        s = route(points=pano_points())
+        self.assertEqual(mission_planner_api.waypoint_summary(waypoints.plan(s), s)["panos"], 1)
+
+    def test_dji_fly_takes_no_pano(self):
+        from ..missions import djifly
+        s = route(points=pano_points(), model="mini4pro", cameras=["visable"])
+        with self.assertRaisesRegex(ExportError, "DJI Fly missions cannot take a 360 pano"):
+            djifly.check("waypoint", s)
+
+    def test_a_pano_route_exports_and_imports_again_unchanged(self):
+        TestWaypointRoundTrip.round_trip(self, body(points=pano_points()))
+        _, _, b = read_kmz_route(sample("m4t-wp-pano-wide.kmz"), "x")
+        b["points"] = [dict(p, ground=200.0 + i) for i, p in enumerate(b["points"])]     # AGL: the grounds fetched
+        TestWaypointRoundTrip.round_trip(self, b)
 
 
 class TestWaypointRoundTrip(SimpleTestCase):

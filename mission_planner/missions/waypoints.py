@@ -7,12 +7,15 @@ waypoint missions exported by Pilot 2 (tests/fixtures/dji-kmz: m4e-test-waypoint
 TestWaypointRoute.kmz; a Toward-POI route, the curve, video and interval photos from m4t-test-poi-waypoint.kmz).
 What the two files share with an area mission (missionConfig, the payload) comes from missions/wpml.py.
 
-Only these actions are written: rotateYaw, gimbalRotate (pitch only), hover and takePhoto at points; startRecord /
-stopRecord and interval photos over the whole route; gimbalEvenlyRotate between points for a steady gimbal.
+Only these actions are written: rotateYaw, gimbalRotate (pitch only), hover, panoShot (a 360 pano on the wide camera,
+as in the user's samples m4t-wp-pano-wide.kmz and Pilot 2's TestWaypointRoute.kmz) and takePhoto at points;
+startRecord / stopRecord and interval photos over the whole route; gimbalEvenlyRotate between points for a steady
+gimbal.
 """
 import io
 import math
 import time
+import uuid
 import zipfile
 from collections import namedtuple
 from xml.etree import ElementTree as ET
@@ -42,16 +45,20 @@ MAX_HOVER = 900.0                           # seconds
 # The time a stop or the actions at a point add to the flight, seconds: close to what Pilot 2 estimates for a route
 # that stops or acts at every point (m4e-test-waypoint.kmz)
 POINT_TIME = 3.0
+# What a 360 pano on the wide camera adds to the flight, seconds: the app's estimates for the user's samples with and
+# without one (m4t-wp-pano-wide.kmz 68.05 s, m4t-wp-no-pano.kmz 18.05 s; on the zoom camera 210 s, not offered yet)
+PANO_TIME = 50.0
 # What each point passed on a curve adds to the flight, seconds: what Pilot 2's estimate for m4t-test-poi-waypoint.kmz
 # (62.8 s for 6 such points) needs beyond the legs and the two stops
 CURVE_TIME = 1.44
 
-Point = namedtuple("Point", "lat lon height heading pitch photo hover ground")
+Point = namedtuple("Point", "lat lon height heading pitch photo hover ground pano")
 # height: meters, in the route's height mode, or None for the route's height
 # heading: the aircraft's heading at the point (degrees from north, -180 to 180), or None to leave it
 # pitch: the gimbal's pitch from there on (degrees, -90 straight down), or None to leave it
 # photo: take a photo at the point; hover: seconds to hover there (0 for none)
 # ground: WGS84-ellipsoidal ground height under the point (missions/elevation.py), for AGL; None until fetched
+# pano: take a 360 pano at the point (the wide camera); the aircraft must stop there (check_stops)
 
 Settings = namedtuple("Settings", "points cameras height_mode height speed gimbal_pitch heading_mode turn_mode "
                                   "takeoff_mode finish_action exit_on_rc_lost takeoff_security_height takeoff_ref_point "
@@ -69,7 +76,8 @@ def check_height(value, height_mode, label):
         raise ExportError("The %s must be between %g and %g meters" % (label, MIN_HEIGHT, MAX_HEIGHT))
 
 
-def point(n, lat, lon, height=None, heading=None, pitch=None, photo=False, hover=0, ground=None, height_mode="alt"):
+def point(n, lat, lon, height=None, heading=None, pitch=None, photo=False, hover=0, ground=None, pano=False,
+          height_mode="alt"):
     """A Point, checked; n is its number for the messages (from 1)"""
     if not (is_number(lat) and -90 <= lat <= 90 and is_number(lon) and -180 <= lon <= 180):
         raise ExportError("Point %d is not a latitude and longitude" % n)
@@ -81,6 +89,8 @@ def point(n, lat, lon, height=None, heading=None, pitch=None, photo=False, hover
         raise ExportError("The gimbal pitch of point %d must be between %g and %g degrees" % (n, MIN_PITCH, MAX_PITCH))
     if not isinstance(photo, bool):
         raise ExportError("The photo at point %d must be on or off" % n)
+    if not isinstance(pano, bool):
+        raise ExportError("The pano at point %d must be on or off" % n)
     if not (is_number(hover) and 0 <= hover <= MAX_HOVER):
         raise ExportError("The hover at point %d must be between 0 and %g seconds" % (n, MAX_HOVER))
     if ground is not None and not is_number(ground):
@@ -88,7 +98,7 @@ def point(n, lat, lon, height=None, heading=None, pitch=None, photo=False, hover
     return Point(lat=float(lat), lon=float(lon), height=None if height is None else float(height),
                  heading=None if heading is None else round(signed_degrees(float(heading)), 9),
                  pitch=None if pitch is None else float(pitch), photo=photo, hover=float(hover),
-                 ground=None if ground is None else float(ground))
+                 ground=None if ground is None else float(ground), pano=pano)
 
 
 def settings(points, cameras, height=50.0, height_mode="alt", speed=5.0, gimbal_pitch=None,
@@ -100,7 +110,7 @@ def settings(points, cameras, height=50.0, height_mode="alt", speed=5.0, gimbal_
     """
     The settings of the route, checked.
 
-    :param points: [{lat, lon, height?, heading?, pitch?, photo?, hover?, ground?}, ...] in flying order (see Point)
+    :param points: [{lat, lon, height?, heading?, pitch?, photo?, hover?, ground?, pano?}, ...] in flying order (see Point)
     :param cameras: [Camera, ...], all of them cameras of the model (cameras.CAMERAS_BY_MODEL)
     :param height: the height of the points that have none of their own, in the height mode
     :param height_mode: "alt": above the takeoff point; "asl": above sea level (needs takeoff_ref_point and
@@ -281,7 +291,17 @@ def stops(s, i):
 
 def has_actions(s, i, pitch):
     p = s.points[i]
-    return p.heading is not None or pitch is not None or p.hover > 0 or p.photo
+    return p.heading is not None or pitch is not None or p.hover > 0 or p.photo or p.pano
+
+
+def check_stops(s):
+    """A pano needs the aircraft to stay at its point: a route that does not stop at the points (the ends always
+    stop) cannot be downloaded with one between them"""
+    if s.turn_mode == "stop":
+        return
+    passing = [n for n, p in enumerate(s.points, start=1) if p.pano and 1 < n < len(s.points)]
+    if passing:
+        raise ExportError("A pano needs the aircraft to stop: choose Stop and turn at the points (%s)" % points_text(passing))
 
 
 def plan(s, strict=False):
@@ -295,7 +315,7 @@ def plan(s, strict=False):
             duration += POINT_TIME
         elif s.turn_mode == "curve":
             duration += CURVE_TIME
-        duration += p.hover
+        duration += p.hover + (PANO_TIME if p.pano else 0)
     photos = sum(1 for p in s.points if p.photo)
     if s.photo_interval_mode == "distance":
         photos += int(length // s.photo_interval) + 1
@@ -402,12 +422,30 @@ def point_actions(placemark, s, i, pitch, flown, ids):
     if p.hover > 0:
         simple_action(group, action_id, "hover", hoverTime=p.hover)
         action_id += 1
+    if p.pano:
+        simple_action(group, action_id, "panoShot", payloadPositionIndex=0, useGlobalPayloadLensIndex=0,
+                      payloadLensIndex="wide", actionUUID=pano_uuid(p, i), panoShotSubMode="panoShot_360")
+        action_id += 1
+        held = held_pitches(s)[i]
+        if p.photo:     # the pano leaves the aircraft and the gimbal turned: aimed again for the photo, as Pilot 2 does
+            if p.heading is not None:
+                simple_action(group, action_id, "rotateYaw", aircraftHeading=p.heading, aircraftPathMode="counterClockwise")
+                action_id += 1
+            if held is not None:
+                gimbal_rotate(group, action_id, held)
+                action_id += 1
     if p.photo:
         if flown:
             simple_action(group, action_id, "takePhoto", payloadPositionIndex=0, useGlobalPayloadLensIndex=1,
                           payloadLensIndex=lens_index(s))
         else:
             simple_action(group, action_id, "takePhoto", payloadPositionIndex=0, useGlobalPayloadLensIndex=1)
+
+
+def pano_uuid(p, i):
+    """The pano's actionUUID (Pilot 2 writes one per pano, the same in both files): from the point, so a route
+    gives the same file each time"""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "mission-planner:pano:%d:%r:%r" % (i, p.lat, p.lon)))
 
 
 def coordinates(placemark, p):
@@ -573,6 +611,7 @@ def build_kmz(s, now=None):
     :param s: settings(...)
     :param now: time.time() at creation, for repeatable output (default: now)
     """
+    check_stops(s)
     now_ms = int(round((time.time() if now is None else now) * 1000))
     files = (("wpmz/template.kml", template_kml(s, now_ms)), ("wpmz/waylines.wpml", waylines_wpml(s)))
 

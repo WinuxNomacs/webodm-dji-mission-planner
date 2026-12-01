@@ -133,7 +133,7 @@ def read_kml(data, name):
         return "waypoint", {
             "name": _name(None, root, name), "takeoff": None, "poi": None,
             "points": [{"lat": lat, "lon": lon, "height": None, "heading": None, "pitch": None, "photo": False,
-                        "hover": 0, "ground": None} for lon, lat in points]}
+                        "hover": 0, "ground": None, "pano": False} for lon, lat in points]}
     raise KmzImportError("The KML has no polygon, line or two or more points to make a route of")
 
 

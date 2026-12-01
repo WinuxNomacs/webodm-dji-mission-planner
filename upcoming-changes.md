@@ -10,13 +10,11 @@ to its title.
 
 Chosen by the user from Phase 31's findings (2026-12-01), in this order; each planned with the user before it is built
 (the findings table in Phase 31's section has what each needs):
-1. **Phase 32: Pano at a waypoint**: a 360 pano per point (`panoShot`, `panoShot_360`, the wide lens), written and
-   imported as Pilot 2 does (`TestWaypointRoute.kmz`).
-2. **Phase 33: video start and stop at any waypoint**: not only from the first point to the last; Pilot 2's
+1. **Phase 33: video start and stop at any waypoint**: not only from the first point to the last; Pilot 2's
    `m4t-test-waypoint.kmz` then imports.
-3. **Phase 34: Take Photo (Fixed Angle)**: a photo at the angle the Gimbal view shows (`orientedShoot`); first, how
+2. **Phase 34: Take Photo (Fixed Angle)**: a photo at the angle the Gimbal view shows (`orientedShoot`); first, how
    Pilot 2 treats an `orientedFilePath` with no photo behind it.
-4. **Phase 35: Camera Zoom at a waypoint**: a focal length per point on the zoom camera, the Gimbal view's frame
+3. **Phase 35: Camera Zoom at a waypoint**: a focal length per point on the zoom camera, the Gimbal view's frame
    narrowing to it; the zoom cameras in `drones.json`, and the pano's Wide/Zoom choice (Phase 32, decision 3; a zoom
    pano adds 210 s).
 
@@ -64,6 +62,11 @@ the geoid grid, readable download errors, double downloads, and the remembered m
    access to it is withdrawn); revisit if a user meets one.
 
 **Done**
+- **Phase 32: Pano at a waypoint** (2026-12-01, `phase-32-pano`): `missions/waypoints.py` (`Point.pano`, `PANO_TIME`,
+  `check_stops`, the `panoShot` in `point_actions`), `missions/kmz_import.py`, `missions/djifly.py`, `api.py` (the
+  summary's `panos`); the editor (`planner_core.js` `panoStopError`, `waypoint_form.js`, `waypoint_planner.js`, the
+  tick in `templates/waypoint_planner.html`, `planner.css`); tests `test_mission_waypoints.TestWaypointPano`, Jest,
+  live check `.claude/skills/live-check/pano_check.js`.
 - **Phase 31: review the waypoint actions against FlightHub 2's** (2026-12-01): findings and a suggested order in its
   section; no code.
 - **Phase 30: aim by dragging in the Gimbal view** (2026-12-01, `phase-30-drag-aim`): `public/gimbal_view.js`
@@ -1446,6 +1449,19 @@ tick a point, read the KMZ's group, switch the turn mode and see Download blocke
 
 **Tests also**: the three samples import (no pano, wide pano) or are refused (zoom pano), and a route rebuilt from
 them exports the wide pano's group as the sample has it.
+
+**Built** (2026-12-01):
+- As designed. The pano's `actionUUID` comes from the point (uuid5 of its index and place), so a route gives the same
+  file each time and both files share it, as Pilot 2's do.
+- The turn-mode check is in `build_kmz` (`check_stops`): the plan, the KML and saving still work; the editor shows the
+  message in the side panel's errors and keeps Download off (`Core.panoStopError`).
+- KML: a pano is left out (the KML has the path only, no actions). DJI Fly: refused in `djifly.check`, and the tick is
+  hidden for DJI Fly drones.
+- Found while testing, not changed: for the user's samples the planner estimates 12.2 s where the app says 18.05 s
+  (3 points, 32 m at 10 m/s, stop and turn): the estimate is short at that speed (acceleration, likely; to check
+  against more samples). The pano's own 50 s matches exactly.
+- Checks: Django 778 (8 new) with WebODM's plugin tests, Jest 548, ESLint, Ruff; the live check, every check passed;
+  its routes deleted.
 
 ## Phase 31: review the waypoint actions against FlightHub 2's (requested 2026-12-01)
 

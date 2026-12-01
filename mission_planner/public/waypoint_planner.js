@@ -19,7 +19,7 @@
         groundStatus: document.getElementById("mp-ground-status"), fetchGrounds: document.getElementById("mp-fetch-grounds")
     };
 
-    // points: [{lat, lon, height, heading, pitch, photo, hover, ground}] (see Core.newPoint); selected: the index of the
+    // points: [{lat, lon, height, heading, pitch, photo, hover, ground, pano}] (see Core.newPoint); selected: the index of the
     // point in the panel, or null; poi: [lat, lon] the aircraft faces on a Toward POI route, or null. A POI route
     // (settings.shape) also has its subject's drawn outline ([[lon, lat], ...]), whether its points were edited by hand
     // since they were made, the outline being drawn (or null) and the shape the points were last made from
@@ -91,7 +91,7 @@
         bar.points.textContent = String(state.points.length);
         bar.length.textContent = summary ? Core.formatDistance(summary.length) : "–";
         bar.time.textContent = summary ? Core.formatDuration(summary.duration) : "–";
-        bar.photos.textContent = summary ? String(summary.photos) : "–";
+        bar.photos.textContent = summary ? String(summary.photos) + (summary.panos ? " + " + summary.panos + " pano" + (summary.panos > 1 ? "s" : "") : "") : "–";
     }
 
     function showResults(result) {
@@ -135,7 +135,10 @@
             els.errors.textContent = "";
             showResults(r.data);
             setLines(r.data);
-            els.download.disabled = false;
+            // a pano between the ends needs Stop and turn: the KMZ is refused until then (the KML has no actions)
+            var stop = Core.panoStopError(state.points, parsed.values.turn_mode);
+            els.errors.textContent = stop || "";
+            els.download.disabled = !!stop;
             els.downloadKml.disabled = false;
         }).catch(function () { if (ticket === state.planRequest) clearResults("Could not reach the server"); });
     }
@@ -412,9 +415,9 @@
         markers.forEach(function (m) { m.remove(); });
         markers = state.points.map(function (p, i) {
             var div = document.createElement("div");
-            div.className = "mp-wp-marker" + (i === state.selected ? " selected" : "") + (p.photo ? " photo" : "");
+            div.className = "mp-wp-marker" + (i === state.selected ? " selected" : "") + (p.photo ? " photo" : "") + (p.pano ? " pano" : "");
             div.textContent = String(i + 1);
-            div.title = "Point " + (i + 1) + (p.photo ? " (photo)" : "");
+            div.title = "Point " + (i + 1) + (p.photo ? " (photo)" : "") + (p.pano ? " (360 pano)" : "");
             var label = document.createElement("span");
             label.className = "mp-wp-height";
             label.hidden = true;
@@ -489,6 +492,7 @@
         state.points = Core.updatePoint(state.points, state.selected, parsed.values);
         pointsEdited();
         markers[state.selected].getElement().classList.toggle("photo", parsed.values.photo);
+        markers[state.selected].getElement().classList.toggle("pano", parsed.values.pano);
         setDirty(true);
         schedulePlan();
         updateGimbal();

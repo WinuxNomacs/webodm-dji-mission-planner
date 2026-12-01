@@ -54,7 +54,7 @@ const HTML = `
 <form id="mp-point-form">
   <label id="mp-point-height-label"></label><input id="mp-point-height">
   <div id="mp-point-heading-row"><input id="mp-point-heading"></div>
-  <input id="mp-point-pitch"><input id="mp-point-hover"><input type="checkbox" id="mp-point-photo">
+  <input id="mp-point-pitch"><input id="mp-point-hover"><input type="checkbox" id="mp-point-photo"><input type="checkbox" id="mp-point-pano">
 </form>`;
 
 let form, changes, pointChanges;
@@ -152,15 +152,15 @@ describe("segmented buttons", () => {
 
 describe("the selected point", () => {
     it("writes a point and reads it back as the core's point form takes it", () => {
-        form.writePoint({lat: 1, lon: 2, height: 80, heading: -30, pitch: -45, photo: true, hover: 5, ground: null});
+        form.writePoint({lat: 1, lon: 2, height: 80, heading: -30, pitch: -45, photo: true, hover: 5, ground: null, pano: true});
         const p = form.readPoint();
-        expect(p).toEqual({height: "80", heading: "-30", pitch: "-45", hover: "5", photo: "true"});
-        expect(Core.parsePointForm(p, "alt").values).toEqual({height: 80, heading: -30, pitch: -45, hover: 5, photo: true});
+        expect(p).toEqual({height: "80", heading: "-30", pitch: "-45", hover: "5", photo: "true", pano: "true"});
+        expect(Core.parsePointForm(p, "alt").values).toEqual({height: 80, heading: -30, pitch: -45, hover: 5, photo: true, pano: true});
     });
 
     it("leaves blank what the point takes from the route", () => {
         form.writePoint(Core.newPoint(1, 2));
-        expect(form.readPoint()).toEqual({height: "", heading: "", pitch: "", hover: "", photo: "false"});
+        expect(form.readPoint()).toEqual({height: "", heading: "", pitch: "", hover: "", photo: "false", pano: "false"});
     });
 
     it("announces a change of the point, not of the route", () => {
@@ -198,7 +198,7 @@ describe("units", () => {
     it("leave degrees and seconds as they are", () => {
         form.writePoint({height: null, heading: 90, pitch: -60, photo: false, hover: 4});
         form.setUnits("imperial");
-        expect(form.readPoint()).toEqual({height: "", heading: "90", pitch: "-60", hover: "4", photo: "false"});
+        expect(form.readPoint()).toEqual({height: "", heading: "90", pitch: "-60", hover: "4", photo: "false", pano: "false"});
     });
 });
 

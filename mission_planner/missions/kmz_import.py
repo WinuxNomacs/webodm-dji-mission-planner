@@ -49,7 +49,7 @@ WAYPOINT_INTERVAL_MODES = {v: k for k, v in waypoints.PHOTO_INTERVAL_MODES.items
 # The actions of a waypoint mission the planner can write again (zoom only sets the wide camera's focal length, which
 # the planner leaves to the aircraft; gimbalEvenlyRotate eases a steady gimbal between points, from their pitches)
 WAYPOINT_ACTIONS = ("rotateYaw", "gimbalRotate", "zoom", "takePhoto", "hover", "startRecord", "stopRecord",
-                    "gimbalEvenlyRotate")
+                    "gimbalEvenlyRotate", "panoShot")
 
 # Pilot 2 options the planner cannot reproduce: a mission with one of them on is refused (smartObliqueEnable is
 # checked first, as a Smart Oblique mission also has its own shootType and heights)
@@ -725,10 +725,11 @@ def read_route_group(group, trigger, n, last, route):
 
 
 def read_point_actions(placemark, n, last, route):
-    """(heading, pitch, photo, hover) of the actions at a waypoint; n is its number for the messages (from 1), last
-    the number of the last point. The groups of the whole route (the video, interval photos) are noted in route."""
+    """(heading, pitch, photo, hover, pano) of the actions at a waypoint; n is its number for the messages (from 1),
+    last the number of the last point. The groups of the whole route (the video, interval photos) are noted in route.
+    The aim Pilot 2 writes again after a pano is the point's aim: the same values."""
     heading = pitch = None
-    photo, hover = False, 0.0
+    photo, hover, pano = False, 0.0, False
     for group in placemark.findall(wpml.q("actionGroup")):
         trigger = text(find(group, "actionTrigger"), "actionTriggerType")
         if read_route_group(group, trigger, n, last, route):
@@ -753,12 +754,19 @@ def read_point_actions(placemark, n, last, route):
                 hover += number(param, "hoverTime")
             elif func == "takePhoto":
                 photo = True
+            elif func == "panoShot":
+                if text(param, "panoShotSubMode") != "panoShot_360":
+                    raise KmzImportError("The pano at point %d is not a 360 pano: the planner takes only those" % n)
+                if text(param, "useGlobalPayloadLensIndex") != "1" and text(param, "payloadLensIndex", "wide") != "wide":
+                    raise KmzImportError("The pano at point %d is taken with the %s camera: the planner takes it with the "
+                                         "wide camera only" % (n, text(param, "payloadLensIndex")))
+                pano = True
             elif func in ("startRecord", "stopRecord"):
                 if n != (1 if func == "startRecord" else last):
                     raise KmzImportError("The video %s at point %d: the planner records it from the first point to "
                                          "the last" % ("starts" if func == "startRecord" else "stops", n))
                 route[func] = True
-    return heading, pitch, photo, hover
+    return heading, pitch, photo, hover, pano
 
 
 def read_waypoint_route(config, folder, name):
@@ -776,7 +784,7 @@ def read_waypoint_route(config, folder, name):
                 unsupported.setdefault(func, []).append(n)
     if unsupported:
         raise KmzImportError("The mission uses actions the planner cannot write yet: %s. Only turning, tilting the "
-                             "gimbal, hovering and taking photos can be imported" % "; ".join(
+                             "gimbal, hovering, taking photos and 360 panos can be imported" % "; ".join(
                                  "%s (point%s %s)" % (func, "s" if len(at) > 1 else "", ", ".join(str(n) for n in sorted(set(at))))
                                  for func, at in unsupported.items()))
 
@@ -836,7 +844,7 @@ def read_waypoint_route(config, folder, name):
         if heading_mode == "towardPOI" and read_poi(find(placemark, "waypointHeadingParam"), n) != poi:
             raise KmzImportError("Point %d faces a POI of its own: the planner has one for the whole route" % n)
 
-        heading, pitch, photo, hover = read_point_actions(placemark, n, len(placemarks), route)
+        heading, pitch, photo, hover, pano = read_point_actions(placemark, n, len(placemarks), route)
         if pitch is None and pitch_mode == "usePointSetting":
             # Pilot 2 writes 0 for the points whose pitch was not set
             pitch = number(placemark, "gimbalPitchAngle", 0.0) or None
@@ -852,7 +860,7 @@ def read_waypoint_route(config, folder, name):
         points.append({
             "lat": round(lat, 9), "lon": round(lon, 9),
             "height": None if is_on(placemark, "useGlobalHeight") else number(placemark, "height"),
-            "heading": heading, "pitch": pitch, "photo": photo, "hover": hover, "ground": None,
+            "heading": heading, "pitch": pitch, "photo": photo, "hover": hover, "ground": None, "pano": pano,
         })
 
     takeoff, takeoff_altitude, ellipsoidal = None, None, None

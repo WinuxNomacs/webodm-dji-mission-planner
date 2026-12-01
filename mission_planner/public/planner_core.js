@@ -578,10 +578,10 @@
         return {ok: Object.keys(errors).length === 0, errors: errors, values: values};
     }
 
-    // Checks the settings of one point ({height, heading, pitch, hover: text, photo}); blank height, heading and pitch
-    // mean the route's (null), a blank hover none. Headings are kept between -180 and 180 degrees.
+    // Checks the settings of one point ({height, heading, pitch, hover: text, photo, pano}); blank height, heading and
+    // pitch mean the route's (null), a blank hover none. Headings are kept between -180 and 180 degrees.
     function parsePointForm(form, heightMode) {
-        var errors = {}, values = {photo: toBool(form.photo)};
+        var errors = {}, values = {photo: toBool(form.photo), pano: toBool(form.pano)};
         if (blank(form.height)) values.height = null;
         else {
             var height = toNumber(form.height), message = heightError(height, heightMode, "The height");
@@ -616,7 +616,17 @@
         return null;
     }
 
-    function newPoint(lat, lon) { return {lat: lat, lon: lon, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null}; }
+    function newPoint(lat, lon) { return {lat: lat, lon: lon, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null, pano: false}; }
+
+    // A 360 pano needs the aircraft to stay at its point: under a turn mode that does not stop (the ends always stop),
+    // the message that the route cannot be downloaded with one between them (missions/waypoints.check_stops), or null
+    function panoStopError(points, turnMode) {
+        if (turnMode === "stop") return null;
+        var passing = [];
+        points.forEach(function (p, i) { if (p.pano && i > 0 && i < points.length - 1) passing.push(i + 1); });
+        if (!passing.length) return null;
+        return "A pano needs the aircraft to stop: choose Stop and turn under At the points (point" + (passing.length > 1 ? "s " : " ") + passing.join(", ") + ")";
+    }
 
     // The editing of the points returns a new list, the old one untouched
     function addPoint(points, lat, lon) { return points.concat([newPoint(lat, lon)]); }
@@ -683,7 +693,7 @@
             route_type: "waypoint", model: model, name: v.name, cameras: cameras,
             points: points.map(function (p) {
                 return {lat: p.lat, lon: p.lon, height: p.height === undefined ? null : p.height, heading: towardPoi || p.heading === undefined ? null : p.heading,
-                        pitch: p.pitch === undefined ? null : p.pitch, photo: !!p.photo, hover: p.hover || 0, ground: p.ground === undefined ? null : p.ground};
+                        pitch: p.pitch === undefined ? null : p.pitch, photo: !!p.photo, hover: p.hover || 0, ground: p.ground === undefined ? null : p.ground, pano: !!p.pano};
             }),
             height: v.height, height_mode: v.height_mode, speed: v.speed, gimbal_pitch: v.gimbal_pitch, heading_mode: v.heading_mode,
             turn_mode: v.turn_mode, takeoff_mode: v.takeoff_mode, finish_action: v.finish_action, exit_on_rc_lost: v.exit_on_rc_lost,
@@ -699,12 +709,15 @@
 
     // The results of a waypoint route in words: [{label, value}]
     function waypointSummaryRows(summary) {
-        return [
+        var rows = [
             {label: "Points", value: String(summary.points)},
-            {label: "Photos", value: String(summary.photos)},
+            {label: "Photos", value: String(summary.photos)}
+        ];
+        if (summary.panos) rows.push({label: "360 panos", value: String(summary.panos)});
+        return rows.concat([
             {label: "Speed", value: round(summary.speed, 1) + " m/s"},
             {label: "Flight", value: formatDistance(summary.length) + ", " + formatDuration(summary.duration)}
-        ];
+        ]);
     }
 
     // -- POI routes ---------------------------------------------------------------------------------------------------
@@ -1402,7 +1415,7 @@
                photonLanguage: photonLanguage, photonUrl: photonUrl, photonSuggestions: photonSuggestions, suggestPlaces: suggestPlaces, showSuggestion: showSuggestion,
                metersToFeet: metersToFeet, feetToMeters: feetToMeters, mpsToMph: mpsToMph, mphToMps: mphToMps,
                WAYPOINT_DEFAULTS: WAYPOINT_DEFAULTS, parseWaypointForm: parseWaypointForm, parsePointForm: parsePointForm, pointsError: pointsError,
-               newPoint: newPoint, addPoint: addPoint, insertAfter: insertAfter, deletePoint: deletePoint, movePoint: movePoint, updatePoint: updatePoint,
+               newPoint: newPoint, panoStopError: panoStopError, addPoint: addPoint, insertAfter: insertAfter, deletePoint: deletePoint, movePoint: movePoint, updatePoint: updatePoint,
                missingGrounds: missingGrounds, pointsBounds: pointsBounds, pointsCenter: pointsCenter, waypointRequestBody: waypointRequestBody, waypointSummaryRows: waypointSummaryRows,
                SHAPE_DEFAULTS: SHAPE_DEFAULTS, parseShapeForm: parseShapeForm, poiShapePoints: poiShapePoints, subjectRing: subjectRing, outlineCenter: outlineCenter,
                shiftOutline: shiftOutline, poiPitch: poiPitch, poiPhotoSpacing: poiPhotoSpacing,

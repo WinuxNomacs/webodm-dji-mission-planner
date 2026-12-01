@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- 360 pano at a waypoint (Pilot 2 drones): a "360 pano" tick in the point panel, written as Pilot 2 and FlightHub 2
+  write it (the wide camera, after the turn and tilt; a photo at the same point is aimed again after it), counted in
+  the summary and the flight time (50 s). It needs "Stop and turn" at the points, except at the first and last.
+  Missions with a wide-camera pano now import; a zoom-camera pano is refused for now.
 - Gimbal view in the waypoint editor: a button beside each Gimbal pitch field opens a square view over the map of what
   the camera sees from the selected point at its pitch and heading, with crosshairs, the photo's frame (and the
   thermal camera's), the horizon, a pitch dial and the route's other points; the photo's footprint is outlined on the
