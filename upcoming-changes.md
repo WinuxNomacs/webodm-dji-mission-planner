@@ -8,7 +8,8 @@ to its title.
 
 **Up next**
 
-Empty: ask the user what comes next.
+1. **Phase 30: aim by dragging in the Gimbal view** (planned 2026-12-01): press and drag in the view, up and down for
+   the gimbal's pitch, sideways for the aircraft's heading (Set per point only), as FlightHub 2's viewer does.
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
 commits, then make it public.
@@ -1371,6 +1372,49 @@ AWS's terrain), the cap, the states, the collisions, the Pointer, `datum_check` 
 for the fallback. The UK: England now; Scotland, Wales and Northern Ireland under Later, to be vetted. Not a question
 (follows Phase 5): Canada's DSM, not its DTM, as for the US; the bare-earth model would have routes fly closer to
 trees than set.
+
+## Phase 30: aim by dragging in the Gimbal view (requested and planned 2026-12-01)
+
+**Why** (the user, 2026-12-01): FlightHub 2's waypoint viewer aims the camera by pressing and dragging the picture,
+pitch and side to side together. The Gimbal view (Phase 29) only tilts, by the wheel; side to side is the Heading,
+typed in the point panel.
+
+**Checked first** (2026-12-01):
+- The user's FlightHub 2 mission (M4T, saved to `ignored/test-waypoint.kmz`, one waypoint, never committed: it is a
+  real place) aims a point with two actions on reaching it: `rotateYaw` (`aircraftHeading` 127.3,
+  `counterClockwise`: the aircraft turns) and `gimbalRotate` (pitch -60.7, `gimbalYawRotateEnable` 0: the gimbal
+  only tilts), with the route's heading `followWayline`. The gimbal never turns sideways on its own; the angles have
+  a tenth of a degree.
+- The planner writes the same pair: a point's Heading is `rotateYaw` with `counterClockwise`
+  (`missions/waypoints.py`), its pitch `gimbalRotate` with the yaw off; the import reads `rotateYaw` as the point's
+  Heading. The point panel shows Heading only under "Set per point" (`waypoint_form.js`), and the Gimbal view's
+  `headingAt` uses a point's heading only there.
+- The import refuses a mission of one waypoint ("needs at least 2"), as this file is: not changed here.
+
+**Decided** (the user, 2026-12-01):
+1. A point's own Heading stays a "Set per point" setting: under "Along the route" a point gets no heading of its own
+   (FlightHub writes one there; the planner does not).
+2. Dragging grabs the scene: the spot under the pointer stays under it (drag left and the view turns right, drag up
+   and the camera tilts down).
+3. Under "Toward POI" a sideways drag does nothing (the POI marker aims the aircraft); up and down still sets the pitch.
+
+**Design:**
+- Press and drag in the view (pointer events, so a pen or touch works too): the pitch moves by the vertical drag times
+  the view's degrees per pixel (its field of view over its 320 px, about 0.22 for the M4T's wide camera), the heading
+  by the horizontal drag the same way, the opposite way to the drag (decision 2). Both kept to a tenth of a degree, the
+  pitch within -90 to 35, the heading as the point panel writes it (-180 to 180).
+- The pitch goes where the wheel's goes: the setting it comes from (Phase 29's fix). The heading likewise, under "Set
+  per point": the shown point's own, else that of the last point before it that sets one; with none set, the shown
+  point's. The fields fill and flash as for the wheel, and the view follows while dragging.
+- Sideways under "Along the route" and "Toward POI": the view does not turn, and the line under it says how to aim
+  ("Side to side: Heading > Set per point" / "Side to side: move the POI marker").
+- The cursor is a hand (grab, grabbing while pressed); the wheel stays as it is. The hint under the view names both.
+- No server change: the KMZ already carries the heading and pitch.
+
+**Tests**: Jest for the pure part (a drag in pixels to a new pitch and heading, the opposite direction, the tenth of a
+degree, the clamping and the wrap past 180) and the pane (a drag writes both, sideways ignored under the other
+headings, the setting a heading comes from); the live check (`gimbal_view_check.js`) drags in "Set per point" and in
+"Along the route" and reads the fields and the saved route.
 
 ## Phase 29: the Gimbal view (requested and planned 2026-11-30, built the same day)
 
