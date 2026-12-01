@@ -8,7 +8,16 @@ to its title.
 
 **Up next**
 
-Empty: the user picks from Phase 31's findings.
+Chosen by the user from Phase 31's findings (2026-12-01), in this order; each planned with the user before it is built
+(the findings table in Phase 31's section has what each needs):
+1. **Phase 32: Pano at a waypoint**: a 360 pano per point (`panoShot`, `panoShot_360`, the wide lens), written and
+   imported as Pilot 2 does (`TestWaypointRoute.kmz`).
+2. **Phase 33: video start and stop at any waypoint**: not only from the first point to the last; Pilot 2's
+   `m4t-test-waypoint.kmz` then imports.
+3. **Phase 34: Take Photo (Fixed Angle)**: a photo at the angle the Gimbal view shows (`orientedShoot`); first, how
+   Pilot 2 treats an `orientedFilePath` with no photo behind it.
+4. **Phase 35: Camera Zoom at a waypoint**: a focal length per point on the zoom camera, the Gimbal view's frame
+   narrowing to it.
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
 commits, then make it public.
