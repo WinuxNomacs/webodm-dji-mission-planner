@@ -188,6 +188,16 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
   in 2D and 3D. A click on a dot, or choosing another tool, clears them; they are not saved with the route. The area
   editor draws with Polygon, Rectangle or Line, the waypoint editor adds points with "Add points". Rectangle draws
   square to the screen, not to north: turn the map (right-drag) to line a rectangle up with a building or a field.
+- **Gimbal view** (waypoint routes): the camera button beside either Gimbal pitch field (the route's, under "At the
+  points", and the selected point's) opens a square view over the map of what the camera sees from the selected point
+  (else the first), at the gimbal pitch held there and the heading there (along the route: the way it flies in; set
+  per point: the point's own or the last one set; toward a POI: at it), over the same ground and layers as the 3D view.
+  Crosshairs mark the middle, a white frame the wide camera's photo (a dashed orange one the thermal camera's when IR
+  is chosen), a dashed line the horizon where it is in view, and a dial bottom left the pitch; the route's line and
+  its other points show where they are in view. Scrolling in the view tilts the gimbal a degree a notch (5 with Shift),
+  from -90 to 35, into the point's own pitch (on the first point without one, the route's), as if typed. While it is
+  open, the photo's footprint is outlined on the map. Drag it by its title to move it. It is a rendering of the map,
+  not a camera preview: looking well down it is close; near the horizon trees are blobs and walls have no faces.
 
 ## Requirements
 
