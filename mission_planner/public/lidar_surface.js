@@ -183,7 +183,8 @@
     //        toImage(rgba) -> Promise<image>, lidar: false (the lidar's tiles not used, until setLidar(true))}
     // Returns {source(), request(bounds), refresh(bounds), stop(), load(params, abortController), isBuilt(unitX, unitY),
     //          setTask({id, v, bounds} | null) (a WebODM task's surface over the rest, Phase 23), hasTask(unitX, unitY),
-    //          setLidar(on) (the lidar's tiles used or not)}
+    //          setLidar(on) (the lidar's tiles used or not), hasGaps(unitX, unitY), loadGaps(z, x, y) (the open space
+    //          under trees, read by pointer_height.js)}
     function createLidarSurface(opts) {
         var fetchFn = opts.fetch, now = opts.now || function () { return Date.now(); };
         var later = opts.setTimeout || setTimeout.bind(root), cancel = opts.clearTimeout || clearTimeout.bind(root);
@@ -337,6 +338,16 @@
 
         function hasTask(x, y) { return !!task && touches(task.bounds, UNIT_ZOOM, x, y); }
 
+        // The open space under trees applies where the lidar's surface is shown: its unit built, no task's over it
+        function hasGaps(x, y) { return isBuilt(x, y) && !hasTask(x, y); }
+
+        // A zoom-18 gap tile ({data}), versioned as the unit's tiles are; rejected where the gaps do not apply
+        function loadGaps(z, x, y) {
+            var unit = unitOf(z, x, y);
+            if (z !== MAX_ZOOM || !hasGaps(unit[0], unit[1])) return Promise.reject(new Error("No gaps here"));
+            return bytes(opts.api + "lidar/gaps/" + z + "/" + x + "/" + y + ".png?v=" + built[unit[0] + "_" + unit[1]], null, "same-origin");
+        }
+
         function request(bounds) {
             stop();
             if (!bounds) return Promise.resolve();
@@ -377,7 +388,7 @@
         }
 
         return {source: source, request: request, ensure: ensure, refresh: refresh, stop: stop, load: load, isBuilt: isBuilt,
-                setTask: setTask, hasTask: hasTask, setLidar: setLidar};
+                setTask: setTask, hasTask: hasTask, setLidar: setLidar, hasGaps: hasGaps, loadGaps: loadGaps};
     }
 
     var api = {createLidarSurface: createLidarSurface, createStatusBar: createStatusBar, watchElevation: watchElevation, PARENTS: PARENTS,

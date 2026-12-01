@@ -20,8 +20,8 @@
     var LINE_WIDTH = 3, DROP_WIDTH = 1.5, DISC_RADIUS = 4;
     var NEAR_PX = 6;                // pixels: how close to the route's line the pointer is on it
     var COLORS = {path: [0.118, 0.533, 0.898, 1], drop: [1, 1, 1, 0.85], disc: [1, 1, 1, 1], ring: [0.118, 0.533, 0.898, 1],
-                  near: [1, 0.835, 0, 1], inside: [0.898, 0.224, 0.208, 1]};
-    var CLEAR = 0, NEAR = 1, INSIDE = 2;    // a segment's kind
+                  near: [1, 0.835, 0, 1], inside: [0.898, 0.224, 0.208, 1], under: [0.557, 0.141, 0.667, 1]};
+    var CLEAR = 0, NEAR = 1, INSIDE = 2, UNDER = 3;    // a segment's kind (UNDER: under trees, in open space the lidar saw)
 
     function meters(a, b) {
         var k = Math.cos((a[1] + b[1]) / 2 * Math.PI / 180);
@@ -92,20 +92,24 @@
     // stretches inside, over every path. A point over a surface not loaded is taken as clear of it.
     // band: {margin (meters), maxes: [[the highest surface near each piece of each path, or null]]} (bandMaxes in
     // pointer_height.js): a piece is then inside where its lowest point is less than the margin above that surface,
-    // and the path is kept as it is (the pieces are short, STEP). Without it, a piece is inside where the path is under
-    // the surface read at its points, and the crossings are added.
-    // {paths: [[[lng, lat, asl], ...]], kinds: [[kind of each segment]], count}
+    // and the path is kept as it is (the pieces are short, STEP); with band.under ([[true where each piece passes under
+    // trees instead]], bandUnder), such a piece is UNDER, its stretches counted apart (under) and without yellow round
+    // them. Without a band, a piece is inside where the path is under the surface read at its points, and the
+    // crossings are added.
+    // {paths: [[[lng, lat, asl], ...]], kinds: [[kind of each segment]], count, under}
     function collide(paths, surfaceAt, lead, band) {
         lead = lead === undefined ? LEAD : lead;
-        var count = 0;
+        var count = 0, underCount = 0;
         var out = paths.map(function (path, pathIndex) {
-            var pts = [], hits = [];
+            var pts = [], hits = [], unders = [];
             if (band) {
-                var maxes = band.maxes[pathIndex] || [];
+                var maxes = band.maxes[pathIndex] || [], under = (band.under && band.under[pathIndex]) || [];
                 pts = path.map(function (p) { return p.slice(0, 3); });
                 for (var q = 1; q < pts.length; q++) {
                     var top = maxes[q - 1];
-                    hits.push(typeof top === "number" && isFinite(top) && Math.min(pts[q - 1][2], pts[q][2]) - top < band.margin);
+                    var hit = typeof top === "number" && isFinite(top) && Math.min(pts[q - 1][2], pts[q][2]) - top < band.margin;
+                    unders.push(hit && under[q - 1] === true);
+                    hits.push(hit && under[q - 1] !== true);
                 }
             } else {
                 var clearance = path.map(function (p) {
@@ -125,16 +129,21 @@
                 });
                 for (var g = 1; g < pts.length; g++) hits.push(gaps[g - 1] !== null && gaps[g] !== null && gaps[g - 1] + gaps[g] < 0);
             }
-            // The stretches inside, as distances along the path
-            var at = [0], inside = [], open = null;
-            for (var k = 1; k < pts.length; k++) {
-                at.push(at[k - 1] + meters(pts[k - 1], pts[k]));
-                var hit = hits[k - 1];
-                if (hit && !open) { open = [at[k - 1], at[k]]; inside.push(open); }
-                else if (hit) open[1] = at[k];
-                else open = null;
+            // The stretches inside, and under trees, as distances along the path
+            var at = [0];
+            for (var k = 1; k < pts.length; k++) at.push(at[k - 1] + meters(pts[k - 1], pts[k]));
+            function stretches(flags) {
+                var list = [], open = null;
+                for (var s = 1; s < pts.length; s++) {
+                    if (flags[s - 1] && !open) { open = [at[s - 1], at[s]]; list.push(open); }
+                    else if (flags[s - 1]) open[1] = at[s];
+                    else open = null;
+                }
+                return list;
             }
+            var inside = stretches(hits), beneath = stretches(unders);
             count += inside.length;
+            underCount += beneath.length;
             var total = at[at.length - 1], near = [];
             inside.forEach(function (r) { near.push([r[0] - lead, r[0]], [r[1], r[1] + lead]); });
             // The points added where the yellow starts or ends
@@ -156,11 +165,12 @@
             var kinds = [];
             for (var n = 1; n < final.length; n++) {
                 var mid = (dist[n - 1] + dist[n]) / 2;
-                kinds.push(within(inside, mid) ? INSIDE : within(near, mid) ? NEAR : CLEAR);
+                kinds.push(within(inside, mid) ? INSIDE : within(beneath, mid) ? UNDER : within(near, mid) ? NEAR : CLEAR);
             }
             return {path: final, kinds: kinds};
         });
-        return {paths: out.map(function (o) { return o.path; }), kinds: out.map(function (o) { return o.kinds; }), count: count};
+        return {paths: out.map(function (o) { return o.path; }), kinds: out.map(function (o) { return o.kinds; }), count: count,
+                under: underCount};
     }
 
     // The points (as [lng, lat]) whose surface heights resolveAir and collide read for this plan, without duplicates:
@@ -177,12 +187,13 @@
         return {points: points, index: index};
     }
 
-    // The 2D map's stretches near and inside the surface (from collide): a GeoJSON line for each run of segments of
-    // one kind, with its kind ("near" or "inside")
+    // The 2D map's stretches near and inside the surface, and under trees (from collide): a GeoJSON line for each run
+    // of segments of one kind, with its kind ("near", "inside" or "under")
     function flatStretches(hit) {
         var features = [], names = {};
         names[NEAR] = "near";
         names[INSIDE] = "inside";
+        names[UNDER] = "under";
         (hit ? hit.paths : []).forEach(function (path, i) {
             var kinds = hit.kinds[i], run = null;
             for (var k = 0; k < kinds.length; k++) {
@@ -224,17 +235,22 @@
         return best && {lng: best[0], lat: best[1], height: best[2]};
     }
 
-    // The side panel's line about the collisions (2D and 3D): {text, hit}
-    // margin: the route's collision margin in meters (0 or none: the surface itself); system: "metric" or "imperial"
-    function collisionText(count, margin, system) {
-        var places = count + (count === 1 ? " place" : " places") + ": red on the map.";
-        if (margin > 0) {
-            var said = system === "imperial" ? Math.round(margin * M_TO_FT) + " ft" : (Math.round(margin * 10) / 10) + " m";
-            if (!count) return {text: "The route stays at least " + said + " above the surface.", hit: false};
-            return {text: "The route comes within " + said + " of the surface in " + places, hit: true};
+    // The side panel's line about the collisions (2D and 3D): {text, hit, under}
+    // margin: the route's collision margin in meters (0 or none: the surface itself); system: "metric" or "imperial";
+    // under: the stretches under trees (collide's), said after the rest
+    function collisionText(count, margin, system, under) {
+        function places(n, colour) { return n + (n === 1 ? " place" : " places") + ": " + colour + " on the map."; }
+        var said = system === "imperial" ? Math.round(margin * M_TO_FT) + " ft" : (Math.round(margin * 10) / 10) + " m";
+        var trees = under > 0 ? "passes under trees in " + places(under, "purple") : "";
+        var text;
+        if (count) {
+            text = (margin > 0 ? "The route comes within " + said + " of the surface in " : "The route goes into the surface in ") +
+                places(count, "red") + (trees ? " It " + trees : "");
+        } else {
+            text = margin > 0 ? "The route stays at least " + said + " above the surface" : "The route stays above the surface";
+            text += trees ? ", but " + trees : ".";
         }
-        if (!count) return {text: "The route stays above the surface.", hit: false};
-        return {text: "The route goes into the surface in " + places, hit: true};
+        return {text: text, hit: count > 0, under: under > 0};
     }
 
     // Each point's height above the surface right under it (waypoint routes' labels), meters, null where unknown.
@@ -284,7 +300,7 @@
             return data;
         }
         var linePairs = [], insidePairs = [], points = [];
-        var colors = [COLORS.path, COLORS.near, COLORS.inside];
+        var colors = [COLORS.path, COLORS.near, COLORS.inside, COLORS.under];
         resolved.paths.forEach(function (path, i) {
             var prev = null, kinds = resolved.kinds && resolved.kinds[i];
             path.forEach(function (p, j) {
@@ -292,7 +308,7 @@
                 if (prev) {
                     var kind = kinds ? kinds[j - 1] : CLEAR;
                     linePairs.push([prev, r, colors[kind]]);
-                    if (kind === INSIDE) insidePairs.push([prev, r, colors[kind]]);
+                    if (kind === INSIDE || kind === UNDER) insidePairs.push([prev, r, colors[kind]]);
                 }
                 prev = r;
             });
@@ -431,7 +447,10 @@
     // opts: {maplibregl, map, id, before (layer id or undefined), discs (draw the points: true where no markers do),
     //        heightsAt(points) -> Promise<[meters or null]> (pointer_height.js's reader: the surface checked against),
     //        onFrame(project) (after each frame drawn: project(lng, lat, meters) -> {x, y} in CSS pixels, or null),
-    //        onCollisions(count) (the stretches inside the surface, when worked out again; null when there is no plan)}
+    //        bandMaxes(pieces, radius), bandUnder(items, radius, margin) (pointer_height.js's reader: the surface near
+    //        each piece, and whether a piece passes under trees),
+    //        onCollisions(count, under) (the stretches inside the surface, and under trees, when worked out again; null
+    //        when there is no plan)}
     // The 2D map's stretches are the GeoJSON layer `<id>-flat`, added under `flatBefore`, else `before`.
     // Returns {setAir(air, takeoff), show(on) (3D), refresh() (the surface read again), project(lng, lat, meters),
     //          unproject(x, y, heightAt, start), resolved() (with the paths as checked, their kinds and count),
@@ -443,7 +462,7 @@
         var flatId = opts.id + "-flat", EMPTY = {type: "FeatureCollection", features: []};
         map.addSource(flatId, {type: "geojson", data: EMPTY});
         map.addLayer({id: flatId, type: "line", source: flatId, layout: {"line-sort-key": ["get", "order"], "line-cap": "round"},
-                      paint: {"line-color": ["match", ["get", "kind"], "inside", "#e53935", "#ffd500"], "line-width": 4}},
+                      paint: {"line-color": ["match", ["get", "kind"], "inside", "#e53935", "under", "#8e24aa", "#ffd500"], "line-width": 4}},
                      [opts.flatBefore, opts.before].filter(function (id) { return id && map.getLayer(id); })[0]);
 
         function toWorld(lng, lat, h) {
@@ -494,15 +513,37 @@
                 resolved.paths.forEach(function (p) {
                     for (var i = 1; i < p.length; i++) pieces.push([p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]]);
                 });
+                var tops = [], bottoms = [];
+                resolved.paths.forEach(function (p) {
+                    for (var i = 1; i < p.length; i++) { tops.push(Math.max(p[i - 1][2], p[i][2])); bottoms.push(Math.min(p[i - 1][2], p[i][2])); }
+                });
                 return opts.bandMaxes(pieces, margin).then(function (found) {
                     if (mine !== run) return;
-                    var next = 0, maxes = resolved.paths.map(function (p) { return found.slice(next, next += Math.max(p.length - 1, 0)); });
-                    finish(collide(resolved.paths, sampled, LEAD, {margin: margin, maxes: maxes}));
+                    // the pieces near or in the surface: which pass under trees instead
+                    var hit = [];
+                    found.forEach(function (top, i) { if (typeof top === "number" && isFinite(top) && bottoms[i] - top < margin) hit.push(i); });
+                    if (!hit.length || !opts.bandUnder) return [found, []];
+                    return opts.bandUnder(hit.map(function (i) { return {segment: pieces[i], low: bottoms[i], high: tops[i]}; }), margin, margin)
+                        .then(function (flags) {
+                            var under = found.map(function () { return false; });
+                            hit.forEach(function (i, n) { under[i] = flags[n] === true; });
+                            return [found, under];
+                        }, function () { return [found, []]; });
+                }).then(function (both) {
+                    if (!both || mine !== run) return;
+                    var next = 0, maxes = [], under = [];
+                    resolved.paths.forEach(function (p) {
+                        var n = Math.max(p.length - 1, 0);
+                        maxes.push(both[0].slice(next, next + n));
+                        under.push(both[1].slice(next, next + n));
+                        next += n;
+                    });
+                    finish(collide(resolved.paths, sampled, LEAD, {margin: margin, maxes: maxes, under: under}));
                 });
                 function finish(hit) {
-                    current = {paths: hit.paths, kinds: hit.kinds, count: hit.count, points: resolved.points, drops: resolved.drops};
+                    current = {paths: hit.paths, kinds: hit.kinds, count: hit.count, under: hit.under || 0, points: resolved.points, drops: resolved.drops};
                     draw();
-                    if (opts.onCollisions) opts.onCollisions(hit.count);
+                    if (opts.onCollisions) opts.onCollisions(hit.count, hit.under || 0);
                 }
             });
         }
@@ -647,7 +688,7 @@
     var api = {createRoute3d: createRoute3d, resolveAir: resolveAir, labelHeights: labelHeights, formatLabel: formatLabel,
                buildGeometry: buildGeometry, translated: translated, cut: cut, collide: collide, collisionText: collisionText,
                pointsNeeded: pointsNeeded, flatStretches: flatStretches, nearest: nearest, NEAR_PX: NEAR_PX,
-               LEAD: LEAD, CLEAR: CLEAR, NEAR: NEAR, INSIDE: INSIDE,
+               LEAD: LEAD, CLEAR: CLEAR, NEAR: NEAR, INSIDE: INSIDE, UNDER: UNDER,
                invert: invert, rayAtLevel: rayAtLevel, toLngLat: toLngLat, airDrag: airDrag, STEP: STEP, MAX_POINTS: MAX_POINTS};
     root.MissionPlannerRoute3d = api;
     if (typeof module !== "undefined" && module.exports) module.exports = api;

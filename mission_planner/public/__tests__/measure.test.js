@@ -86,6 +86,16 @@ describe("the Pointer tool's dots", () => {
         expect([h.asked[1].lng, h.asked[1].lat]).toEqual([3, 4]);
     });
 
+    it("adds the open space under trees to a dot's label where there is one", async () => {
+        m.click(click(1, 2));
+        h.asked[0].resolve({height: 240, source: "lidar", open: 6.5});
+        await flush();
+        expect(dotLabels()).toEqual(["240.0 m ASL, open up to 6.5 m above the ground"]);
+        units = "imperial";
+        m.relabel();
+        expect(dotLabels()).toEqual(["787 ft ASL, open up to 21 ft above the ground"]);
+    });
+
     it("chains the dots: each line is labelled with its own two dots' difference", async () => {
         [[0, 0, 210], [1, 0, 215.5], [2, 0, 205]].forEach(([lng, lat]) => m.click(click(lng, lat)));
         h.asked.forEach((a, i) => a.resolve({height: [210, 215.5, 205][i]}));

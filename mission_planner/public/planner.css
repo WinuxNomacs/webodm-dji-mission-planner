@@ -18,6 +18,7 @@
 #mission-planner .mp-tools .btn.active{ background: #798d8f; color: #fff; }
 #mission-planner .mp-message{ color: #666; font-size: 12px; margin-bottom: 10px; }
 #mission-planner .mp-collisions.mp-hit{ color: #c62828; font-weight: bold; }
+#mission-planner .mp-collisions.mp-under{ color: #8e24aa; font-weight: bold; }
 #mission-planner .form-group{ margin-bottom: 8px; }
 #mission-planner label{ font-size: 12px; margin-bottom: 2px; }
 #mission-planner .help-block{ font-size: 11px; margin: 2px 0 0 0; }

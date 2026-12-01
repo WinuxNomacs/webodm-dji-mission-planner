@@ -3,10 +3,12 @@
 // above sea level ("216.2 m ASL") of the surface right under it (over the route's line, also the route's height
 // above it there: "216.2 m ASL, route 38.0 m above"), read from the same Terrarium tiles the 3D view raises the ground
 // with (lidar_surface.js): the lidar surface's zoom-18 tile where its unit is built (the top of trees and roofs),
-// else AWS's zoom-15 tile (the shape of the ground). Plain ES5, the browser's parts passed in, so that it can be
-// tested.
+// else AWS's zoom-15 tile (the shape of the ground). Where the lidar found open space under trees (its gap tiles,
+// lidar.py), the tooltip adds it ("open up to 6.5 m above the ground"), and the collision check reads it (bandUnder).
+// Plain ES5, the browser's parts passed in, so that it can be tested.
 (function (root) {
     var TILE = 256, UNIT_ZOOM = 15, LIDAR_ZOOM = 18, CACHE = 24, AT_ONCE = 4, M_TO_FT = 3.28084;
+    var GAP_STEP = 0.25;        // meters of a gap's height in its tile's alpha (lidar.py's GAP_STEP)
 
     // The tile of zoom z a point lies in, and the pixel in it: {x, y, px, py}
     function tileAt(lng, lat, z) {
@@ -34,6 +36,12 @@
     function decodePixel(rgba, px, py) {
         var i = (py * TILE + px) * 4;
         return rgba[i] * 256 + rgba[i + 1] + rgba[i + 2] / 256 - 32768;
+    }
+
+    // A gap tile's pixel: {floor (meters above sea level), height (meters of open space above it)}, or null (no gap)
+    function gapPixel(rgba, px, py) {
+        var a = rgba[(py * TILE + px) * 4 + 3];
+        return a ? {floor: decodePixel(rgba, px, py), height: a * GAP_STEP} : null;
     }
 
     function formatHeight(meters, system) {
@@ -141,19 +149,24 @@
     }
 
     // opts: {load(z, x, y) -> Promise<{data: ArrayBuffer or image, rgba?}>, isBuilt(unitX, unitY) -> bool (the unit is
-    //        read at zoom 18: the lidar's, or a task's surface), decode(buffer) -> Promise<rgba>}
-    // Returns {heightAt(lng, lat) -> Promise<{height, source: "lidar" | "terrain"} | null>,
-    //          heightsAt(points [[lng, lat], ...]) -> Promise<[meters or null, ...]>, bandMaxes(...),
-    //          clear() (the tiles read so far forgotten: the lidar's were made again)}
+    //        read at zoom 18: the lidar's, or a task's surface), decode(buffer) -> Promise<rgba>,
+    //        loadGaps(z, x, y) -> Promise<{data: ArrayBuffer}> (a zoom-18 gap tile), hasGaps(unitX, unitY) -> bool (the
+    //        unit's gap tiles apply: its lidar surface is shown); without them, no gaps}
+    // Returns {heightAt(lng, lat) -> Promise<{height, source: "lidar" | "terrain", open?: meters of open space under
+    //          trees there} | null>, heightsAt(points [[lng, lat], ...]) -> Promise<[meters or null, ...]>,
+    //          bandMaxes(...), bandUnder(...), clear() (the tiles read so far forgotten: the lidar's were made again)}
     function createHeightReader(opts) {
         var decode = opts.decode || decodeInBrowser;
         var cache = {}, order = [];
 
-        function pixels(z, x, y) {
-            var key = z + "/" + x + "/" + y;
+        function hasGaps(ux, uy) { return !!(opts.loadGaps && opts.hasGaps && opts.hasGaps(ux, uy)); }
+
+        // A tile's pixels, the surface's or (gaps) the open space's
+        function pixels(z, x, y, gaps) {
+            var key = (gaps ? "g" : "") + z + "/" + x + "/" + y;
             if (!cache[key]) {
                 // a tile blended with a task's comes with its pixels (lidar_surface.js), read as they are
-                cache[key] = opts.load(z, x, y).then(function (r) { return r.rgba || decode(r.data); });
+                cache[key] = (gaps ? opts.loadGaps(z, x, y) : opts.load(z, x, y)).then(function (r) { return r.rgba || decode(r.data); });
                 cache[key].catch(function () { delete cache[key]; });          // a failed tile is tried again later
                 order.push(key);
                 if (order.length > CACHE) delete cache[order.shift()];
@@ -172,9 +185,16 @@
         }
 
         function heightAt(lng, lat) {
-            var t = sourceOf(lng, lat);
-            return pixels(t.z, t.x, t.y)
-                .then(function (rgba) { return {height: decodePixel(rgba, t.px, t.py), source: t.lidar ? "lidar" : "terrain"}; })
+            var t = sourceOf(lng, lat), unit = tileAt(lng, lat, UNIT_ZOOM);
+            var gap = t.lidar && hasGaps(unit.x, unit.y)
+                ? pixels(t.z, t.x, t.y, true).then(function (rgba) { return gapPixel(rgba, t.px, t.py); }, function () { return null; })
+                : Promise.resolve(null);
+            return Promise.all([pixels(t.z, t.x, t.y), gap])
+                .then(function (both) {
+                    var out = {height: decodePixel(both[0], t.px, t.py), source: t.lidar ? "lidar" : "terrain"};
+                    if (both[1]) out.open = both[1].height;
+                    return out;
+                })
                 .catch(function () { return null; });
         }
 
@@ -206,7 +226,44 @@
         // Read tile by tile, AT_ONCE at a time, each tile once for all its pieces; null for a piece none of whose
         // tiles loaded. Promise<[meters or null, ...]>
         function bandMaxes(segments, radius) {
-            var out = segments.map(function () { return null; }), groups = {}, keys = [], pieces = [];
+            var out = segments.map(function () { return null; }), band = bandTiles(segments, radius);
+            return eachTile(band, false, function (g, rgba, i) {
+                eachPixel(g, band.pieces[i], function (px, py) {
+                    var h = decodePixel(rgba, px, py);
+                    if (out[i] === null || h > out[i]) out[i] = h;
+                });
+            }).then(function () { return out; });
+        }
+
+        // Whether each piece of a route ({segment: [lngA, latA, lngB, latB], low, high: its lowest and highest heights
+        // above sea level}) that comes within `margin` meters of the surface passes under trees instead: every pixel of
+        // the surface within `radius` of it (as bandMaxes reads them) is either at least the margin below its lowest
+        // point, or has open space under trees whose floor is at least the margin below its lowest point and whose top
+        // is at least the margin above its highest. Never more open than the data: a piece over a unit whose gaps do not
+        // apply, or whose tiles did not load, is not under. Promise<[bool, ...]>
+        function bandUnder(items, radius, margin) {
+            var band = bandTiles(items.map(function (it) { return it.segment; }), radius);
+            var out = items.map(function () { return true; });
+            Object.keys(band.groups).forEach(function (key) {
+                var g = band.groups[key], unit = [g.x >> (g.z - UNIT_ZOOM), g.y >> (g.z - UNIT_ZOOM)];
+                if (g.z !== LIDAR_ZOOM || !hasGaps(unit[0], unit[1])) g.items.forEach(function (i) { out[i] = false; });
+            });
+            margin = Math.max(margin || 0, 0);
+            return eachTile(band, true, function (g, both, i) {
+                if (!out[i]) return;
+                var low = items[i].low, high = items[i].high;
+                eachPixel(g, band.pieces[i], function (px, py) {
+                    if (!out[i] || decodePixel(both[0], px, py) + margin <= low) return;
+                    var gap = gapPixel(both[1], px, py);
+                    if (!gap || gap.floor + margin > low || high > gap.floor + gap.height - margin) out[i] = false;
+                });
+            }, function (g) { g.items.forEach(function (i) { out[i] = false; }); }).then(function () { return out; });
+        }
+
+        // The tiles the pieces' bands lie in: the lidar's zoom-18 tiles where the unit is built, else AWS's zoom-15
+        // tile; each with the pieces it holds. {groups: key -> {z, x, y, items}, keys, pieces: [{a, b, r}]}
+        function bandTiles(segments, radius) {
+            var groups = {}, keys = [], pieces = [];
             var per = Math.pow(2, LIDAR_ZOOM - UNIT_ZOOM);              // zoom-18 tiles across a unit
             function add(z, x, y, i) {
                 var key = z + "/" + x + "/" + y;
@@ -229,47 +286,62 @@
                     }
                 }
             });
-            // The piece's highest pixel in one tile, in that tile's zoom (a zoom-15 pixel is 8 zoom-18 pixels across)
-            function scan(g, rgba, i) {
-                var f = Math.pow(2, LIDAR_ZOOM - g.z), p = pieces[i];
-                var a = [p.a[0] / f, p.a[1] / f], b = [p.b[0] / f, p.b[1] / f], reach = p.r / f + Math.SQRT1_2;
-                var ox = g.x * TILE, oy = g.y * TILE;
-                var px0 = Math.max(0, Math.floor(Math.min(a[0], b[0]) - reach) - ox), px1 = Math.min(TILE - 1, Math.floor(Math.max(a[0], b[0]) + reach) - ox);
-                var py0 = Math.max(0, Math.floor(Math.min(a[1], b[1]) - reach) - oy), py1 = Math.min(TILE - 1, Math.floor(Math.max(a[1], b[1]) + reach) - oy);
-                for (var py = py0; py <= py1; py++) {
-                    for (var px = px0; px <= px1; px++) {
-                        if (toSegment(ox + px + 0.5, oy + py + 0.5, a, b) > reach) continue;
-                        var h = decodePixel(rgba, px, py);
-                        if (out[i] === null || h > out[i]) out[i] = h;
-                    }
+            return {groups: groups, keys: keys, pieces: pieces};
+        }
+
+        // The pixels of tile g within a piece's band (its centre within the radius and half its diagonal of the piece),
+        // in the tile's zoom (a zoom-15 pixel is 8 zoom-18 pixels across): fn(px, py)
+        function eachPixel(g, p, fn) {
+            var f = Math.pow(2, LIDAR_ZOOM - g.z);
+            var a = [p.a[0] / f, p.a[1] / f], b = [p.b[0] / f, p.b[1] / f], reach = p.r / f + Math.SQRT1_2;
+            var ox = g.x * TILE, oy = g.y * TILE;
+            var px0 = Math.max(0, Math.floor(Math.min(a[0], b[0]) - reach) - ox), px1 = Math.min(TILE - 1, Math.floor(Math.max(a[0], b[0]) + reach) - ox);
+            var py0 = Math.max(0, Math.floor(Math.min(a[1], b[1]) - reach) - oy), py1 = Math.min(TILE - 1, Math.floor(Math.max(a[1], b[1]) + reach) - oy);
+            for (var py = py0; py <= py1; py++) {
+                for (var px = px0; px <= px1; px++) {
+                    if (toSegment(ox + px + 0.5, oy + py + 0.5, a, b) <= reach) fn(px, py);
                 }
             }
+        }
+
+        // Reads the band's tiles, AT_ONCE at a time, each once for all its pieces: scan(g, pixels, piece index) for
+        // each, the pixels the surface's, or (withGaps, zoom-18 tiles only) [the surface's, the gaps']; failed(g) for a
+        // tile that did not load
+        function eachTile(band, withGaps, scan, failed) {
+            var keys = withGaps ? band.keys.filter(function (k) { return band.groups[k].z === LIDAR_ZOOM; }) : band.keys;
             var next = 0;
             function worker() {
                 if (next >= keys.length) return Promise.resolve();
-                var g = groups[keys[next++]];
-                return pixels(g.z, g.x, g.y).then(function (rgba) {
+                var g = band.groups[keys[next++]];
+                var read = withGaps ? Promise.all([pixels(g.z, g.x, g.y), pixels(g.z, g.x, g.y, true)]) : pixels(g.z, g.x, g.y);
+                return read.then(function (rgba) {
                     g.items.forEach(function (i) { scan(g, rgba, i); });
-                }, function () { /* its pieces keep what other tiles gave */ }).then(worker);
+                }, function () { if (failed) failed(g); }).then(worker);
             }
             var workers = [];
             for (var w = 0; w < Math.min(AT_ONCE, keys.length); w++) workers.push(worker());
-            return Promise.all(workers).then(function () { return out; });
+            return Promise.all(workers);
         }
 
         function clear() { cache = {}; order = []; }
 
-        return {heightAt: heightAt, heightsAt: heightsAt, bandMaxes: bandMaxes, clear: clear};
+        return {heightAt: heightAt, heightsAt: heightsAt, bandMaxes: bandMaxes, bandUnder: bandUnder, clear: clear};
     }
 
-    // The tooltip's text: the surface's height, and the route's height above it when the pointer is on the route
-    function tooltipText(surface, system, route) {
+    // The open space under trees, said after a height: ", open up to 6.5 m above the ground"; "" where there is none
+    function openText(open, system) {
+        return open > 0 && isFinite(open) ? ", open up to " + formatHeight(open, system) + " above the ground" : "";
+    }
+
+    // The tooltip's text: the surface's height, the route's height above it when the pointer is on the route, and the
+    // open space under trees there (open: meters, or none)
+    function tooltipText(surface, system, route, open) {
         var text = formatHeight(surface, system) + " ASL";
         if (route && isFinite(route.height)) {
             var above = route.height - surface;
             text += ", route " + formatHeight(Math.abs(above), system) + (above < 0 ? " below" : " above");
         }
-        return text;
+        return text + openText(open, system);
     }
 
     // opts: {heightAt(lng, lat), units() -> "metric" | "imperial",
@@ -296,7 +368,7 @@
             return opts.heightAt(at.lng, at.lat).then(function (h) {
                 if (mine !== asked) return;
                 if (!h || !isFinite(h.height)) { tip.hidden = true; return; }
-                tip.textContent = tooltipText(h.height, opts.units(), route);
+                tip.textContent = tooltipText(h.height, opts.units(), route, h.open);
                 tip.classList.toggle("mp-route-below", !!(route && route.height < h.height));
                 tip.setAttribute("data-source", h.source);           // "lidar" or "terrain": not shown, kept small
                 tip.hidden = false;
@@ -307,8 +379,8 @@
     }
 
     var api = {createHeightReader: createHeightReader, createPointerTooltip: createPointerTooltip, tileAt: tileAt,
-               decodePixel: decodePixel, formatHeight: formatHeight, tooltipText: tooltipText, decodeInBrowser: decodeInBrowser,
-               decodePng: decodePng};
+               decodePixel: decodePixel, gapPixel: gapPixel, formatHeight: formatHeight, openText: openText, tooltipText: tooltipText,
+               decodeInBrowser: decodeInBrowser, decodePng: decodePng, GAP_STEP: GAP_STEP};
     root.MissionPlannerPointerHeight = api;
     if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : {});
