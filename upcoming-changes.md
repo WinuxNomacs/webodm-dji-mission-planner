@@ -17,7 +17,8 @@ Chosen by the user from Phase 31's findings (2026-12-01), in this order; each pl
 3. **Phase 34: Take Photo (Fixed Angle)**: a photo at the angle the Gimbal view shows (`orientedShoot`); first, how
    Pilot 2 treats an `orientedFilePath` with no photo behind it.
 4. **Phase 35: Camera Zoom at a waypoint**: a focal length per point on the zoom camera, the Gimbal view's frame
-   narrowing to it.
+   narrowing to it; the zoom cameras in `drones.json`, and the pano's Wide/Zoom choice (Phase 32, decision 3; a zoom
+   pano adds 210 s).
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
 commits, then make it public.
@@ -1403,6 +1404,11 @@ the planner cannot write one and refuses a mission that has one.
   `gimbalRotate`, `hover`, `takePhoto`. The import (`kmz_import.read_point_actions`) refuses `panoShot`
   (`test_mission_kmz_import`: TestWaypointRoute.kmz refused for "panoShot").
 - No mission in hand writes a turn mode for one point only (every point `useGlobalTurnParam` 1).
+- The user's three samples (2026-12-01, moved and committed as `m4t-wp-no-pano.kmz`, `m4t-wp-pano-wide.kmz`,
+  `m4t-wp-pano-zoom.kmz`): the same M4T route without a pano and with one at point 2, after the point's `rotateYaw`,
+  `gimbalRotate`, `zoom`, with Pilot 2's parameters; the lens `wide` or `zoom` (the only difference). The app's
+  `duration` (waylines): 18.05 s without, 68.05 s with a wide pano, 228.05 s with a zoom pano: a pano adds 50 s on
+  the wide lens, 210 s on the zoom.
 
 **Decided** (the user, 2026-12-01):
 1. Every Pilot 2 drone offers the pano, unconfirmed beyond the M4T (seen) and the M30/M3D (documented); the DJI Fly
@@ -1410,6 +1416,9 @@ the planner cannot write one and refuses a mission that has one.
 2. A pano needs the aircraft to stop: under "Fly through" or "Smooth curve" the editor says the pano needs "Stop and
    turn", and the route cannot be downloaded until it is chosen or the pano removed (the ends stop anyway: a pano at
    the first or last point is fine in any turn mode).
+3. The wide lens only in this phase (2026-12-01, after the samples showed the zoom lens too): Phase 35 adds the zoom
+   cameras to `drones.json`, and the pano then gets a Wide/Zoom choice on the drones that have one. Until then the
+   import refuses a zoom pano with the reason.
 
 **Design:**
 - A point setting `pano` (true/false), beside "Take a photo" in the point panel: "360 pano" (Pilot 2 drones only).
@@ -1421,11 +1430,12 @@ the planner cannot write one and refuses a mission that has one.
 - Checks (server, `waypoints.settings`): a pano on a DJI Fly drone is refused; under "pass" or "curve" a pano at a
   point other than the ends is refused with the reason ("A pano needs the aircraft to stop: choose Stop and turn at
   the points"); the editor shows the same before Download (the route can still be saved).
-- Import: `panoShot` with `panoShot_360` becomes the point's `pano`; another sub mode is refused. The re-aim Pilot 2
+- Import: `panoShot` with `panoShot_360` on the wide lens becomes the point's `pano`; another sub mode or the zoom
+  lens is refused (decision 3). The re-aim Pilot 2
   writes after a pano is read as the point's aim (the same values). `TestWaypointRoute.kmz` is then refused for
   `orientedShoot` (Phase 34).
-- The flight time estimate adds PANO_TIME a pano: its value measured, not guessed (Pilot 2's or FlightHub 2's
-  estimate for a mission with and without one; the user's). Until then the estimate says it leaves panos out.
+- The flight time estimate adds PANO_TIME, 50 s, a pano (the app's estimate for the user's samples; the zoom lens's
+  210 s comes with Phase 35). The samples' 18.05 s without a pano also checks the planner's estimate for that route.
 - KML and DJI Fly exports: checked at build for what they do with a point's photo; a pano follows the same rule
   (KML: dropped; DJI Fly: refused, decision 1).
 
@@ -1434,8 +1444,8 @@ modes, ends), the import of a pano point and the refusal of another sub mode, Te
 orientedShoot; Jest: the point form's tick, hidden for DJI Fly, the Download block and its message; the live check:
 tick a point, read the KMZ's group, switch the turn mode and see Download blocked.
 
-**Asked of the user**: Pilot 2's or FlightHub 2's flight time for one mission with and without a pano at a point (for
-PANO_TIME).
+**Tests also**: the three samples import (no pano, wide pano) or are refused (zoom pano), and a route rebuilt from
+them exports the wide pano's group as the sample has it.
 
 ## Phase 31: review the waypoint actions against FlightHub 2's (requested 2026-12-01)
 
