@@ -8,7 +8,10 @@ to its title.
 
 **Up next**
 
-Nothing planned: ask the user (check `new.md`).
+1. **Phase 28: open space under trees in the collision check** (the user, 2026-11-30): the lidar surface keeps only
+   the highest point of each cell, so a route under a tree canopy shows as a collision. A second surface from the same
+   lidar read marks where there is open space under trees. Planned 2026-11-30; design, decisions and the failure list
+   in the Phase 28 section.
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
 commits, then make it public.
@@ -1358,6 +1361,66 @@ AWS's terrain), the cap, the states, the collisions, the Pointer, `datum_check` 
 for the fallback. The UK: England now; Scotland, Wales and Northern Ireland under Later, to be vetted. Not a question
 (follows Phase 5): Canada's DSM, not its DTM, as for the US; the bare-earth model would have routes fly closer to
 trees than set.
+
+## Phase 28: open space under trees in the collision check (requested and planned 2026-11-30)
+
+**Why** (the user, 2026-11-30, after asking what 2D and 2.5D maps are): the 3D view and the collision check use a
+2.5D surface, one height per cell (`lidar.dsm_pipeline`: PDAL `writers.gdal` `output_type` `max` of every point but
+noise). Anything with open space under it is solid to the ground, so a route under a canopy is red. The lidar point
+cloud is 3D: under trees it has returns down to the ground. Google's 3D tiles (paid) are out.
+
+**Checked first** (2026-11-30): the lidar over the user's test place (USGS_LPC_IL_4County_Cook_2017_LAS_2019, a 300 m
+square, `filters.stats`) classifies its points: ground (2) 389,719, low/medium/high vegetation (3/4/5) 157,809 /
+171,980 / 319,249, building (6) 60,803, low noise (7) 1,214, unclassified (1) 1,695. USGS's base specification does
+not require vegetation classes (training knowledge, to check): other projects may have none, and get no gaps.
+
+**Decided** (the user, 2026-11-30):
+- Open space only under trees: under points classed as vegetation, where the lidar saw the ground in the same cell.
+  Buildings, bridges and unclassified points stay solid to the ground (the lidar sees a deck's or a roof's top, never
+  its underside), as today. A project without vegetation classes gets no gaps.
+- A route through a gap is a third state in the collision check, beside clear and red: its own colour on the route
+  (2D and 3D, e.g. purple) and its own count in the side panel's line about collisions ("passes under trees in 2
+  places"), since flying under a canopy also costs GPS and obstacle sensing.
+- The Pointer tool's readout adds the open space where there is one ("open up to 6.5 m above the ground").
+
+**Design:**
+- Builds on the lidar units (`lidar.py`): one PDAL read, more writers on it (PDAL branches a pipeline's points by
+  class with `filters.range` and `tag`/`inputs`): the surface as today; the **floor**, the highest of ground and low and
+  medium vegetation (2, 3, 4: what is flown over); the **ceiling**, the lowest of high vegetation and of every class
+  that is not ground, vegetation or noise (5, and 1, 6, 9, 17...: whichever comes first above the floor). Ground written
+  without filling empty cells: a gap needs the ground seen there.
+- A cell has a gap where its ground was seen, the floor and ceiling are taken over its 3 x 3 cells (highest floor,
+  lowest ceiling: one missed branch does not open a gap) and the ceiling is at least MIN_GAP (3 m, to set when
+  measured) above the floor. Which classes are floor and which ceiling depends on how a project splits 3/4/5 by
+  height: measured on the user's place before it is fixed.
+- Two more Terrarium tile sets per unit at zooms 15-18, the floor and the ceiling, written by `make_tiles` beside the
+  surface's, lidar only (no AWS blend or feather), a sentinel where there is no gap; served as the surface's are.
+  SURFACE_VERSION 3: each unit is built again once (about 15 s a km2 today; the extra time and disk measured).
+- The browser reads them with the surface (`pointer_height.js`); `route_3d.collide` makes a piece that is inside the
+  surface (or within the collision margin) UNDER instead of INSIDE when, all along it, it is at least the margin above
+  the floor and below the ceiling (taken over the piece's neighbourhood, as `bandMaxes` does for the surface). Its own
+  colour and count; `collisionText` adds the line. The 3D view still draws the top surface only.
+- Mission heights do not change: AGL routes over the lidar terrain still fly over its highest point (`lidar_terrain`).
+  Only the editors' check and the Pointer readout use the gaps.
+
+**What can fail, and what happens** (the build runs unattended in WebODM's worker):
+
+| Failure | What happens |
+|---|---|
+| PDAL writes the surface but not the floor or ceiling, or one does not read | The unit is done with its surface and no gaps; logged; the state says so |
+| Disk full while writing them | As the surface's today (`failed`, the disk is full) |
+| A project without vegetation classes | No gaps (all solid, as today); the state says why |
+| Floor or ceiling tiles missing or failing to load | No gaps there (solid): never more open than the data shows |
+| A unit built before SURFACE_VERSION 3 | Built again once, as for Phase 22 |
+
+**Tests:** the fake PDAL of `test_lidar` writes the extra rasters, and leaves them out or broken on request (each row
+above injected, seen failing first); the gap rule on small rasters (ground missing, one low branch, a building, a gap
+under MIN_GAP); Jest for `collide` with floor and ceiling (UNDER, the margin both sides, a tile not loaded) and for the
+side panel line and the Pointer text; a live check over trees on the user's place (a copy of TestAreaRoute, as Phase
+22) with a waypoint route under the canopy and one into a roof.
+
+**First step when building:** on the user's place, the heights above ground of classes 3, 4 and 5, PDAL's branching
+on the image's pinned PDAL, and the build's extra time and size; then fix the classes and MIN_GAP.
 
 ## Phase 27: timed photos and the thermal camera alone (requested 2026-11-30, built the same day)
 
