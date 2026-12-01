@@ -8,9 +8,7 @@ to its title.
 
 **Up next**
 
-1. **Phase 29: the Gimbal view** (planned 2026-11-30): in the waypoint editor, a square pane
-   showing what the camera sees from a point at its gimbal pitch, with crosshairs and a pitch scale; the scroll wheel
-   in it changes the pitch. The design is in the "Phase 29" section.
+Empty: ask the user what comes next.
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
 commits, then make it public.
@@ -56,6 +54,10 @@ the geoid grid, readable download errors, double downloads, and the remembered m
    access to it is withdrawn); revisit if a user meets one.
 
 **Done**
+- **Phase 29: the Gimbal view** (2026-11-30, `phase-29-gimbal-view`): `public/gimbal_view.js` (the pure parts and
+  `createGimbalView`: a second MapLibre map, the SVG overlay, the wheel, the footprint), wired in `waypoint_planner.js`
+  ("the Gimbal view" block: `gimbalTarget`, `setGimbalPitch`), its buttons in `templates/waypoint_planner.html`, styles
+  in `planner.css`; tests `__tests__/gimbal_view.test.js`, live check `.claude/skills/live-check/gimbal_view_check.js`.
 - **Phase 28: open space under trees in the collision check** (2026-11-30, `phase-28-under-trees`): the same PDAL read
   writes four more rasters (`lidar.dsm_pipeline` with layers), `lidar.open_space` keeps the gaps, `gaps.tif` and the
   zoom-18 RGBA gap tiles (`lidar.gap_tile`, `make_gap_tiles`, served at `lidar/gaps`, `api.LidarGapTileView`),
@@ -1368,7 +1370,7 @@ for the fallback. The UK: England now; Scotland, Wales and Northern Ireland unde
 (follows Phase 5): Canada's DSM, not its DTM, as for the US; the bare-earth model would have routes fly closer to
 trees than set.
 
-## Phase 29: the Gimbal view (requested and planned 2026-11-30)
+## Phase 29: the Gimbal view (requested and planned 2026-11-30, built the same day)
 
 **Why** (the user, 2026-11-30): setting a waypoint's gimbal pitch is a number typed blind. A button beside Gimbal pitch
 opens a square pane that shows the view from the waypoint, at the gimbal's pitch and the aircraft's heading, so one sees
@@ -1423,6 +1425,25 @@ route, scrolls, reads the field and the saved route, and screenshots the pane at
    outlined inside.
 4. Besides the crosshairs and the pitch scale: the camera's footprint outlined on the main map while the pane is open,
    the route's line and other points drawn in the pane, and the horizon line where it falls in the frame.
+
+**Built** (2026-11-30):
+- MapLibre 6.16 draws the view right across the gimbal's range only with the pane's `centerClampedToGround: false`
+  (tried first in a throwaway page over AWS terrain): clamped, the camera lands elsewhere from the horizon up (the
+  centre is held on the ground) and the near ground streaks. Unclamped, the horizon falls where the geometry puts it
+  (0 and +20 checked by eye). Looking up, the ground is drawn from coarse tiles (the centre is far away): fine for a
+  view that is mostly sky. The pane's style has a `sky`, so the sky is blue, not blank.
+- The heading along the route at a point is the way the aircraft flies in (the first point: the way it leaves); that
+  Pilot 2 takes the photo at a point before turning to the next leg is assumed, not checked against a flight.
+- The point's height is the route in the air's (`route3d.resolved()`): the pane waits ("Waiting for the route's
+  heights") until the plan and the surface under it are known. The footprint is on flat ground at the surface's height
+  under the point (`heightReader`), cut at 1 km where the photo sees the horizon.
+- The route in the pane is a second `route_3d` instance without its discs (the overlay numbers the points); its drop
+  lines show, white, so the next point's drop can look like a line from the crosshairs.
+- A pitch not set anywhere yet is shown straight down; the wheel starts there.
+- The pitch is shown on a dial (bottom left: an arc from +35 to -90, the gimbal a line from its pivot, its angle beside
+  it) instead of a straight scale down one side: it shows the angle's direction as well as its value.
+- Checks: Jest 534 (28 new), ESLint, the plugin page tests (115); the live check, lidar off at the oblique sample's
+  place and lidar on at TestAreaRoute's (no unit built), every check passed; its routes deleted.
 
 ## Phase 28: open space under trees in the collision check (requested and planned 2026-11-30)
 

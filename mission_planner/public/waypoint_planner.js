@@ -32,7 +32,7 @@
     // -- forms --------------------------------------------------------------------------------------------------------
 
     // The form's callbacks fire for real user edits only (write() sets values without events), as in planner.js
-    function onFormChange() { setDirty(true); marginChanged(); terrainSourceChanged(); showGroundStatus(); showPoi(); shapeChanged(); if (isPoiRoute) showLoopsHint(); aslModeChanged(); schedulePlan(); }
+    function onFormChange() { setDirty(true); marginChanged(); terrainSourceChanged(); showGroundStatus(); showPoi(); shapeChanged(); if (isPoiRoute) showLoopsHint(); aslModeChanged(); schedulePlan(); updateGimbal(); }
     // A changed collision margin checks the route against the surface again (the plan itself does not change)
     function marginChanged() { if (route3d && checkedMargin !== null && collisionMargin() !== checkedMargin) route3d.refresh(); }
 
@@ -304,6 +304,7 @@
     function collisionMargin() { return Core.collisionMargin(form.read().collision_margin); }
     var shownCount = null, shownUnder = 0, checkedMargin = null;
     function showCollisions(count, under) {
+        updateGimbal();                         // the route's heights were worked out again
         shownCount = count;
         shownUnder = under || 0;
         var el = document.getElementById("mp-collisions");
@@ -449,6 +450,7 @@
         });
         showLabels();
         showPath();
+        updateGimbal();
         var n = state.points.length;
         bar.points.textContent = String(n);     // the rest of the bar waits for the plan
         showPointsMessage();
@@ -489,6 +491,7 @@
         markers[state.selected].getElement().classList.toggle("photo", parsed.values.photo);
         setDirty(true);
         schedulePlan();
+        updateGimbal();
     }
 
     document.getElementById("mp-point-close").addEventListener("click", function () { select(null); });
@@ -708,6 +711,7 @@
             if (route3d) route3d.refresh();
             if (relief && reliefOn && state.view3d) relief.refresh(lidarBounds());  // its colours from the lidar's heights
             measure.reread();
+            if (gimbal) gimbal.sync();
         }
     });
 
@@ -728,13 +732,16 @@
         return [c.lng, c.lat, c.lng, c.lat];
     }
 
+    // The 3D view's elevation source: the lidar surface (with a task's DSM in it), or AWS's terrain tiles when it is off
+    function demSource() { return lidarOn || taskSurface ? lidar.source() : Core.TERRAIN_SOURCE; }
+
     // The 3D view's ground, with its hillshade: the lidar surface, or AWS's terrain tiles when it is off
     function showGround3d() {
         if (relief) relief.apply(false);        // its layer off the source before the source goes
         map.setTerrain(null);
         if (map.getLayer("mp-hillshade")) map.removeLayer("mp-hillshade");
         if (map.getSource("mp-dem")) map.removeSource("mp-dem");
-        map.addSource("mp-dem", lidarOn || taskSurface ? lidar.source() : Core.TERRAIN_SOURCE);
+        map.addSource("mp-dem", demSource());
         map.addLayer({id: "mp-hillshade", type: "hillshade", source: "mp-dem", paint: {"hillshade-exaggeration": 0.35}}, "mp-path");
         map.setTerrain({source: "mp-dem", exaggeration: 1});
         if (lidarOn) lidar.request(lidarBounds()); else lidar.stop();
@@ -789,6 +796,7 @@
         if (route3d) route3d.refresh();
         showLabels();
         measure.reread();
+        if (gimbal) gimbal.sync();
     }
 
     // The layer the basemap (and a task's orthophoto) goes under
@@ -855,8 +863,66 @@
             taskSurface = s;
             lidar.setTask(s);
             if (state.view3d && !lidarOn && had !== !!s) showGround3d();     // the ground's source changes
+            if (gimbal) gimbal.sync();
         }
     });
+
+    // -- the Gimbal view (gimbal_view.js): the view from the selected point (else the first) at its gimbal pitch ------
+
+    var GimbalView = window.MissionPlannerGimbalView, gimbalButtons = [].slice.call(root.querySelectorAll(".mp-gimbal-toggle"));
+
+    function gimbalIndex() { return state.points.length ? (state.selected === null ? 0 : state.selected) : null; }
+
+    // The point the pane looks from: its place, its height above sea level as the route in the air has it (null until
+    // the plan and the surface under it are known), the heading there and the pitch held there
+    function gimbalTarget() {
+        var i = gimbalIndex();
+        if (i === null) return null;
+        var p = state.points[i], values = form.read(), routePitch = parseFloat(values.gimbal_pitch);
+        var resolved = route3d && route3d.resolved(), path = resolved && resolved.points && resolved.points[0];
+        var asl = path && path.length === state.points.length && path[i] ? path[i][2] : null;
+        return {index: i, lng: p.lon, lat: p.lat, asl: asl,
+                heading: GimbalView.headingAt(state.points, i, isPoiRoute ? "towardPOI" : values.heading_mode, state.poi),
+                pitch: GimbalView.pitchAt(state.points, i, isFinite(routePitch) ? routePitch : null)};
+    }
+
+    // The wheel set a pitch: the route's (the first point without its own) or the point's, as if typed
+    function setGimbalPitch(pitch, target) {
+        if (target === "route") {
+            form.write({gimbal_pitch: String(pitch)});
+            onFormChange();
+            return;
+        }
+        var i = gimbalIndex();
+        if (i === null) return;
+        state.points = Core.updatePoint(state.points, i, {pitch: pitch});
+        if (state.selected === i) form.writePoint(state.points[i]);
+        pointsEdited();
+        setDirty(true);
+        schedulePlan();
+        updateGimbal();
+    }
+
+    var gimbal = GimbalView.createGimbalView({
+        maplibregl: maplibregl, map: map, doc: document, container: map.getContainer(), before: "mp-takeoff",
+        copied: ["mp-basemap", TaskLayers.ORTHO], demSource: demSource,
+        cameras: function () {
+            var values = form.read(), drone = Core.DRONES[routeModel] || {};
+            return GimbalView.viewCameras(drone.cameras, values.lens_visible, values.lens_ir);
+        },
+        target: gimbalTarget,
+        groundAt: function (lng, lat) { return heightReader.heightAt(lng, lat).then(function (h) { return h && isFinite(h.height) ? h.height : null; }); },
+        air: function () { return {air: state.air, takeoff: takeoffLngLat()}; },
+        route3d: function (paneMap, onFrame) {
+            return window.MissionPlannerRoute3d.createRoute3d({maplibregl: maplibregl, map: paneMap, id: "mp-gimbal-route",
+                                                              heightsAt: heightReader.heightsAt, discs: false, onFrame: onFrame});
+        },
+        onPitch: setGimbalPitch,
+        onToggle: function (open) { gimbalButtons.forEach(function (b) { b.classList.toggle("active", open); }); }
+    });
+    function updateGimbal() { if (gimbal) gimbal.update(); }
+    gimbalButtons.forEach(function (b) { b.addEventListener("click", function () { gimbal.toggle(); }); });
+    map.on("styledata", function () { if (gimbal) gimbal.sync(); });
 
     var searchPanel = window.MissionPlannerSearch.createSearchPanel(document, {
         preconnect: "https://photon.komoot.io",

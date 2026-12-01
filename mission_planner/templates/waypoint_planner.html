@@ -38,7 +38,7 @@
                 <input type="number" step="any" class="form-control input-sm" id="mp-point-heading" name="heading" placeholder="0 is north, 90 east">
             </div>
             <div class="mp-row">
-                <div class="form-group"><label for="mp-point-pitch">Gimbal pitch (&deg;)</label><input type="number" step="any" class="form-control input-sm" id="mp-point-pitch" name="pitch" placeholder="unchanged"></div>
+                <div class="form-group"><label for="mp-point-pitch">Gimbal pitch (&deg;)</label><div class="mp-input-button"><input type="number" step="any" class="form-control input-sm" id="mp-point-pitch" name="pitch" placeholder="unchanged"><button type="button" class="btn btn-default btn-sm mp-gimbal-toggle" title="Gimbal view: what the camera sees from the selected point (else the first) at its pitch; scroll in the view to tilt the gimbal"><i class="fa fa-video"></i></button></div></div>
                 <div class="form-group"><label for="mp-point-hover">Hover (s)</label><input type="number" step="any" class="form-control input-sm" id="mp-point-hover" name="hover" placeholder="none"></div>
             </div>
             <div class="checkbox">
@@ -217,7 +217,10 @@
                 </div>
                 <div class="form-group">
                     <label for="mp-gimbal-pitch">Gimbal pitch (&deg;, empty: unchanged)</label>
-                    <input type="number" step="any" class="form-control input-sm" id="mp-gimbal-pitch" name="gimbal_pitch" placeholder="-90 is straight down">
+                    <div class="mp-input-button">
+                        <input type="number" step="any" class="form-control input-sm" id="mp-gimbal-pitch" name="gimbal_pitch" placeholder="-90 is straight down">
+                        <button type="button" class="btn btn-default btn-sm mp-gimbal-toggle" title="Gimbal view: what the camera sees from the selected point (else the first) at its pitch; scroll in the view to tilt the gimbal"><i class="fa fa-video"></i></button>
+                    </div>
                 </div>
             </div>
 
@@ -328,6 +331,7 @@
 <script defer src="{{ public }}pointer_height.js"></script>
 <script defer src="{{ public }}measure.js"></script>
 <script defer src="{{ public }}route_3d.js"></script>
+<script defer src="{{ public }}gimbal_view.js"></script>
 <script defer src="{{ public }}search_panel.js"></script>
 <script defer src="{{ public }}waypoint_form.js"></script>
 <script defer src="{{ public }}waypoint_planner.js"></script>

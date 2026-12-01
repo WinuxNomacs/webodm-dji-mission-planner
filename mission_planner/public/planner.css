@@ -143,3 +143,30 @@
 #mission-planner .mp-profile-roof{ stroke: #1e88e5; stroke-width: 2; stroke-dasharray: 4 3; }
 #mission-planner .mp-profile-label{ font-size: 11px; fill: currentColor; }
 #mission-planner .mp-asl-hint{ margin-top: 6px; }
+/* A field with a button beside it (the Gimbal view's, by the gimbal pitch fields) */
+#mission-planner .mp-input-button{ display: flex; gap: 4px; }
+#mission-planner .mp-input-button .form-control{ flex: 1; min-width: 0; }
+#mission-planner .mp-gimbal-toggle.active{ background: #798d8f; color: #fff; }
+/* The Gimbal view (gimbal_view.js): a square pane over the waypoint editor's map, moved by its head */
+#mission-planner .mp-gimbal{ position: absolute; right: 10px; bottom: 36px; z-index: 6; background: #fff; border-radius: 4px; box-shadow: 0 1px 6px rgba(0,0,0,0.4); font-size: 12px; overflow: hidden; }
+#mission-planner .mp-gimbal[hidden]{ display: none; }
+#mission-planner .mp-gimbal-head{ display: flex; align-items: center; justify-content: space-between; padding: 3px 6px; background: #eef1f1; cursor: move; user-select: none; }
+#mission-planner .mp-gimbal-title{ font-weight: bold; color: #555; }
+#mission-planner .mp-gimbal-body{ position: relative; background: #cfd8dc; cursor: ns-resize; }
+#mission-planner .mp-gimbal-map{ position: absolute; inset: 0; }
+#mission-planner .mp-gimbal-overlay{ position: absolute; inset: 0; pointer-events: none; }
+#mission-planner .mp-gimbal-message{ position: absolute; left: 12px; right: 12px; top: 40%; padding: 6px 8px; background: rgba(255,255,255,0.92); border-radius: 3px; text-align: center; }
+#mission-planner .mp-gimbal-message[hidden]{ display: none; }
+#mission-planner .mp-gimbal-text{ padding: 4px 6px 0 6px; font-weight: bold; color: #333; }
+#mission-planner .mp-gimbal-hint{ padding: 0 6px 4px 6px; color: #777; font-size: 11px; }
+#mission-planner .mp-gimbal-frame{ fill: none; stroke: #fff; stroke-width: 1.5; filter: drop-shadow(0 0 1px rgba(0,0,0,0.9)); }
+#mission-planner .mp-gimbal-frame-ir{ stroke: #ff7043; stroke-dasharray: 5 3; }
+#mission-planner .mp-gimbal-cross{ fill: none; stroke: #fff; stroke-width: 2; filter: drop-shadow(0 0 1px rgba(0,0,0,0.9)); }
+#mission-planner .mp-gimbal-horizon{ stroke: #00e5ff; stroke-width: 1.5; stroke-dasharray: 6 4; filter: drop-shadow(0 0 1px rgba(0,0,0,0.9)); }
+#mission-planner .mp-gimbal-label{ fill: #00e5ff; font-size: 10px; paint-order: stroke; stroke: rgba(0,0,0,0.7); stroke-width: 2px; }
+#mission-planner .mp-gimbal-arc, #mission-planner .mp-gimbal-tick{ fill: none; stroke: #fff; stroke-width: 1.5; filter: drop-shadow(0 0 1px rgba(0,0,0,0.9)); }
+#mission-planner .mp-gimbal-needle{ stroke: #ffd500; stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 0 1px rgba(0,0,0,0.9)); }
+#mission-planner .mp-gimbal-pivot{ fill: #ffd500; }
+#mission-planner .mp-gimbal-angle{ fill: #fff; font-size: 14px; font-weight: bold; paint-order: stroke; stroke: rgba(0,0,0,0.75); stroke-width: 3px; }
+#mission-planner .mp-gimbal-point{ fill: #1e88e5; stroke: #fff; stroke-width: 1.5; }
+#mission-planner .mp-gimbal-point-text{ fill: #fff; font-size: 10px; font-weight: bold; text-anchor: middle; }
