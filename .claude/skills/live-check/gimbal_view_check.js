@@ -2,9 +2,10 @@
 //   MP_ADMIN_USER=... MP_ADMIN_PASSWORD=... node .claude/skills/live-check/gimbal_view_check.js <port> <out folder> [lidar [area route id]]
 // Imports the oblique AGL sample for its place, makes an ALT waypoint route there (4 points 60 m up, the route's gimbal
 // pitch -45), opens the Gimbal view by the route's pitch button: the camera's line, the footprint layer on the map,
-// screenshots at -45; scrolls up to 0 (the route's pitch field follows), Shift-scrolls to -90; selects point 3 and
-// scrolls it to its own pitch (its field follows, the route's does not); saves and reads the saved settings; closes it
-// (the footprint goes). Lidar off unless "lidar" (then the units round the route are built: clear them after as in
+// screenshots at -45 (its map drawn at 4x and shrunk); scrolls up to 0 (the route's pitch field follows and flashes),
+// Shift-scrolls to -90; on point 3 (no pitch of its own) the wheel still changes the route's; typed a pitch of its own,
+// the wheel changes point 3's; on point 4 too (held from point 3); saves and reads the saved settings; closes it (the
+// footprint goes). Lidar off unless "lidar" (then the units round the route are built: clear them after as in
 // SKILL.md); with an area route's id after it, the route is made at the middle of that route's area instead (a place
 // whose lidar is built already), and the sample is not imported. Deletes its routes.
 const path = require('path');
@@ -117,6 +118,11 @@ async function footprintShown(page) {
     const t45 = await paneText(page);
     log('  pane:', t45);
     check(/^Point 1: gimbal -45°, facing 0° N$/.test(t45), 'the first point at the route\'s -45, facing north along the route');
+    const source = () => page.$eval('.mp-gimbal-source', e => e.textContent);
+    check(/^From the route's Gimbal pitch/.test(await source()), 'the pane says the pitch comes from the route\'s Gimbal pitch');
+    const canvas = await page.$eval('.mp-gimbal-map canvas', c => ({css: c.clientWidth, px: c.width, shown: c.getBoundingClientRect().width}));
+    log('  pane canvas:', JSON.stringify(canvas));
+    check(canvas.css === 1280 && canvas.px === 320 && Math.round(canvas.shown) === 320, 'its map is laid out at 4x, drawn at 320 pixels and shown at 320');
     check(await page.$eval('.mp-gimbal-message', e => e.hidden), 'no waiting message: the route\'s heights are known');
     check(await page.$eval('.mp-gimbal-toggle', b => b.classList.contains('active')), 'the buttons show the view open');
     check((await footprintShown(page)) > 50, 'the footprint is outlined on the map');
@@ -125,6 +131,7 @@ async function footprintShown(page) {
 
     await scroll(page, 45);
     check(await page.inputValue('#mp-gimbal-pitch') === '0', 'scrolling up 45 notches sets the route\'s pitch to 0');
+    check(await page.$eval('#mp-gimbal-pitch', e => e.classList.contains('mp-flash')), 'the route\'s field flashes');
     check(/gimbal 0°/.test(await paneText(page)), 'the view follows at 0');
     check(await page.$eval('.mp-gimbal-horizon', () => true).catch(() => false), 'the horizon is drawn at 0');
     await paneShot(page, '0');
@@ -136,24 +143,38 @@ async function footprintShown(page) {
     await paneShot(page, 'm90');
     check(await page.$eval('#mp-save-button', b => !b.disabled), 'the route has unsaved changes');
 
-    // point 3: its own pitch
-    await page.click('.mp-wp-marker:nth-of-type(3)').catch(async () => {
-      await page.evaluate(() => [...document.querySelectorAll('.mp-wp-marker')].filter(m => m.textContent.startsWith('3'))[0].click());
-    });
+    // point 3: no pitch of its own, so the route's holds there and the wheel changes the route's
+    await page.evaluate(() => [...document.querySelectorAll('.mp-wp-marker')].filter(m => m.textContent.trim().startsWith('3'))[0].click());
     await page.waitForTimeout(1500);
     const t3 = await paneText(page);
     log('  pane:', t3);
     check(/^Point 3: gimbal -90°, facing 90° E$/.test(t3), 'point 3 holds the route\'s pitch and faces east, the way it flies in');
+    check(/^From the route's Gimbal pitch/.test(await source()), 'and the pane says it comes from the route\'s');
     await scroll(page, 30);
-    check(await page.inputValue('#mp-point-pitch') === '-60', 'scrolling on point 3 sets its own pitch');
-    check(await page.inputValue('#mp-gimbal-pitch') === '-90', 'and leaves the route\'s');
+    check(await page.inputValue('#mp-gimbal-pitch') === '-60', 'scrolling on point 3 sets the route\'s pitch it holds');
+    check(await page.inputValue('#mp-point-pitch') === '', 'and gives point 3 no pitch of its own');
+    // typed a pitch of its own, point 3's is the one the wheel changes
+    await page.fill('#mp-point-pitch', '-70');
+    await page.waitForTimeout(1000);
+    check(/^From point 3's own pitch/.test(await source()), 'typed a pitch of its own, the pane says it comes from point 3\'s');
+    await scroll(page, 20);
+    check(await page.inputValue('#mp-point-pitch') === '-50', 'scrolling now changes point 3\'s own pitch');
+    check(await page.$eval('#mp-point-pitch', e => e.classList.contains('mp-flash')), 'and its field flashes');
+    check(await page.inputValue('#mp-gimbal-pitch') === '-60', 'and leaves the route\'s');
     await paneShot(page, 'point3');
     await shot(page, 'point3');
+    // point 4 holds point 3's pitch: the wheel changes point 3's
+    await page.evaluate(() => [...document.querySelectorAll('.mp-wp-marker')].filter(m => m.textContent.trim().startsWith('4'))[0].click());
+    await page.waitForTimeout(1500);
+    check(/^Point 4: gimbal -50°/.test(await paneText(page)) && /^From point 3's own pitch/.test(await source()), 'point 4 holds point 3\'s pitch, and says so');
+    await scroll(page, 5);
+    check(/^Point 4: gimbal -45°/.test(await paneText(page)) && await page.inputValue('#mp-point-pitch') === '', 'scrolling on point 4 changes point 3\'s pitch, not its own');
 
     await page.click('#mp-save-button');
     await page.waitForTimeout(2000);
     const saved = (await api(page, 'GET', 'routes/' + wp.data.id)).data.settings;
-    check(saved.gimbal_pitch === '-90' && saved.points[2].pitch === -60 && saved.points[1].pitch == null, 'saved: route -90, point 3 -60, point 2 unchanged');
+    log('  saved pitches:', saved.gimbal_pitch, JSON.stringify(saved.points.map(p => p.pitch)));
+    check(saved.gimbal_pitch === '-60' && saved.points[2].pitch === -45 && saved.points[1].pitch == null && saved.points[3].pitch == null, 'saved: route -60, point 3 -45, points 2 and 4 without their own');
 
     await page.click('.mp-gimbal-close');
     await page.waitForTimeout(1500);

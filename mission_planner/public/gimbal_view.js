@@ -6,7 +6,10 @@
 // It is a rendering of the map, not a camera preview: near the horizon the lidar surface (one height per cell) draws
 // trees as blobs and walls without faces. Plain ES5; the pure parts are exported for the tests.
 (function (root) {
-    var MIN_PITCH = -90, MAX_PITCH = 35, SIZE = 320, NOTCH_PX = 100, LINE_PX = 33, PAGE_PX = 800, REACH_M = 1000, EDGE_SAMPLES = 8;
+    // The pane's map is drawn SCALE times its size and shrunk (at 1 / SCALE of the screen's pixel ratio, so no more
+    // pixels): MapLibre picks its tiles by CSS pixels, and with the camera's wide angle the pane's own size would take
+    // tiles two zooms coarser than the editor's, the ground and the lidar's trees and roofs flattened
+    var MIN_PITCH = -90, MAX_PITCH = 35, SIZE = 320, SCALE = 4, NOTCH_PX = 100, LINE_PX = 33, PAGE_PX = 800, REACH_M = 1000, EDGE_SAMPLES = 8;
     var FOOTPRINT = "mp-gimbal-footprint";
     var SKY = {"sky-color": "#9cc3e6", "horizon-color": "#e4edf5", "fog-color": "#e4edf5", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.4, "fog-ground-blend": 0.9};
     var RAD = Math.PI / 180;
@@ -72,16 +75,14 @@
         return {heading: along === null ? 0 : along, set: mode === "followWayline" && along !== null};
     }
 
-    // The gimbal's pitch at point i: the last one set at or before it (the first point's own, else the route's), and
-    // which field the wheel changes there: the point's own pitch, or for the first point without one, the route's.
-    // {pitch (null where none is set yet), target: "point" | "route"}
+    // The gimbal's pitch at point i and the setting it comes from, which the wheel changes: the last point at or before
+    // it that sets its own (`from`, its index), else the route's Gimbal pitch (held from the first point on).
+    // {pitch (null where none is set yet), target: "point" | "route", from (the point's index, or null)}
     function pitchAt(points, i, routePitch) {
-        var own = points[i] && isNumber(points[i].pitch) ? points[i].pitch : null, held = null;
-        for (var k = 0; k <= i && k < points.length; k++) {
-            var set = isNumber(points[k].pitch) ? points[k].pitch : (k === 0 && isNumber(routePitch) ? routePitch : null);
-            if (set !== null) held = set;
+        for (var k = Math.min(i, points.length - 1); k >= 0; k--) {
+            if (isNumber(points[k].pitch)) return {pitch: points[k].pitch, target: "point", from: k};
         }
-        return {pitch: held, target: own === null && i === 0 ? "route" : "point"};
+        return {pitch: isNumber(routePitch) ? routePitch : null, target: "route", from: null};
     }
 
     // The wheel's steps (up is positive: the gimbal tilts up) from a wheel event, carrying what is left of small moves
@@ -159,6 +160,12 @@
         return "Point " + (index + 1) + ": " + p + ", " + h;
     }
 
+    // The pane's line naming the setting the pitch comes from (pitchAt's), which the wheel changes
+    function sourceText(pitch) {
+        if (pitch.target === "point") return "From point " + (pitch.from + 1) + "'s own pitch: scrolling changes it";
+        return isNumber(pitch.pitch) ? "From the route's Gimbal pitch: scrolling changes it" : "Not set: scrolling sets the route's Gimbal pitch";
+    }
+
     // The dial: a quarter and a bit of a circle from +35 (up) to -90 (straight down), the gimbal a line from its pivot
     function dialPoint(cx, cy, radius, pitch) {
         return [cx + radius * Math.cos(pitch * RAD), cy - radius * Math.sin(pitch * RAD)];
@@ -172,12 +179,12 @@
     //        demSource() (the 3D view's elevation source spec), copied: [source ids of the editor's map to show, in order],
     //        route3d(paneMap, onFrame) -> a route_3d instance on the pane's map (the route in the air, without its discs:
     //        the overlay numbers the points) or null, air() -> {air, takeoff},
-    //        onPitch(pitch, target) (the wheel set a pitch), onToggle(open), before (the editor map's layer the footprint goes under)}
+    //        onPitch(pitch, target, from) (the wheel set a pitch: pitchAt's target and from), onToggle(open), before (the editor map's layer the footprint goes under)}
     // Returns {open(), close(), toggle(), isOpen(), update() (the point, its pitch or heading, or the route changed),
     //          sync() (the editor's layers changed)}
     function createGimbalView(opts) {
         var doc = opts.doc, M = opts.maplibregl, main = opts.map;
-        var pane = null, paneMap = null, overlay = null, footer = null, message = null, loaded = false, open = false;
+        var pane = null, paneMap = null, overlay = null, footer = null, source = null, message = null, loaded = false, open = false;
         var route = null, shownAir = null, shownTakeoff = null, rest = {px: 0}, footprintRun = 0, last = null, sources = {};
 
         function el(tag, cls, parent) {
@@ -202,6 +209,8 @@
             body.style.width = SIZE + "px";
             body.style.height = SIZE + "px";
             var mapDiv = el("div", "mp-gimbal-map", body);
+            mapDiv.style.width = mapDiv.style.height = SIZE * SCALE + "px";
+            mapDiv.style.transform = "scale(" + 1 / SCALE + ")";
             overlay = doc.createElementNS(SVG, "svg");
             overlay.setAttribute("class", "mp-gimbal-overlay");
             overlay.setAttribute("width", SIZE);
@@ -210,6 +219,7 @@
             message = el("div", "mp-gimbal-message", body);
             message.hidden = true;
             footer = el("div", "mp-gimbal-text", pane);
+            source = el("div", "mp-gimbal-source", pane);
             var hint = el("div", "mp-gimbal-hint", pane);
             hint.textContent = "Scroll here to tilt the gimbal (Shift: 5° a notch). A rendering of the map, not a camera preview.";
 
@@ -221,7 +231,7 @@
             dragByHead(head);
 
             paneMap = new M.Map({container: mapDiv, interactive: false, attributionControl: false, maxPitch: 180, maxZoom: 24,
-                                 centerClampedToGround: false, fadeDuration: 0,
+                                 centerClampedToGround: false, fadeDuration: 0, pixelRatio: pixelRatio(),
                                  style: {version: 8, sources: {}, layers: [], sky: SKY}, center: main.getCenter(), zoom: 16});
             paneMap.on("load", function () {
                 loaded = true;
@@ -258,7 +268,7 @@
             var steps = wheelSteps(rest, e.deltaY, e.deltaMode);
             if (!steps) return;
             var next = stepPitch(t.pitch.pitch, steps, e.shiftKey);
-            if (next !== t.pitch.pitch) opts.onPitch(next, t.pitch.target);
+            if (next !== t.pitch.pitch) opts.onPitch(next, t.pitch.target, t.pitch.from);
         }
 
         // The editor's sources the pane shows (the basemap, a task's orthophoto) and the elevation, as on the editor's
@@ -297,7 +307,8 @@
             });
         }
 
-        function setText(text) { if (footer) footer.textContent = text; }
+        function setText(text, from) { if (footer) footer.textContent = text; if (source) source.textContent = from || ""; }
+        function pixelRatio() { return (root.devicePixelRatio || 1) / SCALE; }
         function setMessage(text) { if (!message) return; message.textContent = text || ""; message.hidden = !text; }
 
         // Puts the camera at the point and draws the overlay
@@ -313,7 +324,7 @@
             }
             if (!t) { setText(""); setMessage("Add a point to the route to see the view from it."); drawOverlay(null); showFootprint(null); return; }
             var pitch = isNumber(t.pitch.pitch) ? t.pitch.pitch : MIN_PITCH;
-            setText(viewText(t.index, t.pitch.pitch, t.heading));
+            setText(viewText(t.index, t.pitch.pitch, t.heading), sourceText(t.pitch));
             if (!isNumber(t.asl)) {
                 setMessage("Waiting for the route's heights: the view needs the plan (and, in ASL, the takeoff point's ground height).");
                 drawOverlay(null);
@@ -323,6 +334,7 @@
             setMessage("");
             var cams = opts.cameras(), fov = squareFov(cams);
             if (loaded) {
+                if (paneMap.getPixelRatio && paneMap.getPixelRatio() !== pixelRatio()) paneMap.setPixelRatio(pixelRatio());  // the browser zoomed
                 paneMap.setVerticalFieldOfView(fov);
                 paneMap.jumpTo(paneMap.calculateCameraOptionsFromCameraLngLatAltRotation([t.lng, t.lat], t.asl, t.heading.heading, mapPitch(pitch)));
             }
@@ -389,7 +401,8 @@
             if (!path) return;
             path.forEach(function (p, i) {
                 if (i === last.t.index) return;
-                var at = route.project(p[0], p[1], p[2]);
+                var at = route.project(p[0], p[1], p[2]);     // in the pane's map's pixels: SCALE times the square's
+                if (at) at = {x: at.x / SCALE, y: at.y / SCALE};
                 if (!at || at.x < 0 || at.y < 0 || at.x > SIZE || at.y > SIZE) return;
                 svg("circle", {cx: at.x, cy: at.y, r: 8, "class": "mp-gimbal-point"});
                 var n = svg("text", {x: at.x, y: at.y + 3.5, "class": "mp-gimbal-point-text"});
@@ -455,7 +468,7 @@
 
     var api = {createGimbalView: createGimbalView, mapPitch: mapPitch, cameraFov: cameraFov, viewCameras: viewCameras,
                squareFov: squareFov, frameRect: frameRect, headingAt: headingAt, pitchAt: pitchAt, wheelSteps: wheelSteps,
-               stepPitch: stepPitch, horizonY: horizonY, footprint: footprint, compass: compass, viewText: viewText,
+               stepPitch: stepPitch, horizonY: horizonY, footprint: footprint, compass: compass, viewText: viewText, sourceText: sourceText,
                dialPoint: dialPoint, MIN_PITCH: MIN_PITCH, MAX_PITCH: MAX_PITCH, SIZE: SIZE, FOOTPRINT: FOOTPRINT};
     root.MissionPlannerGimbalView = api;
     if (typeof module !== "undefined" && module.exports) module.exports = api;

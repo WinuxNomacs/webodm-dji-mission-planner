@@ -143,8 +143,9 @@ and read the page's console messages. A KMZ is uploaded with `setInputFiles` on 
 - The Gimbal view (Phase 29): `gimbal_view_check.js` (beside this file; how to run it in its first lines): an ALT
   waypoint route at the oblique sample's place (or, with `lidar <area route id>`, at the middle of that route's area,
   where the lidar is built), the view opened by the route's pitch button, its line and the footprint on the map, the
-  wheel from -45 to 0, past the horizon and to -90 with Shift (the route's field follows), point 3's own pitch (its
-  field follows, the route's does not), the saved settings, closed by its X; screenshots of the pane at each pitch.
+  wheel from -45 to 0, past the horizon and to -90 with Shift (the route's field follows and flashes), the pane's map
+  laid out at 4x, the wheel on point 3 changing the route's pitch it holds, then point 3's own once typed, and on point
+  4 point 3's (held), the saved settings, closed by its X; screenshots of the pane at each pitch.
   Deletes its routes.
 - The browser console has no new errors, nor `dev/webodm.sh logs webapp`.
 

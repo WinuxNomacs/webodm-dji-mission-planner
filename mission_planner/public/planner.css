@@ -152,12 +152,15 @@
 #mission-planner .mp-gimbal[hidden]{ display: none; }
 #mission-planner .mp-gimbal-head{ display: flex; align-items: center; justify-content: space-between; padding: 3px 6px; background: #eef1f1; cursor: move; user-select: none; }
 #mission-planner .mp-gimbal-title{ font-weight: bold; color: #555; }
-#mission-planner .mp-gimbal-body{ position: relative; background: #cfd8dc; cursor: ns-resize; }
-#mission-planner .mp-gimbal-map{ position: absolute; inset: 0; }
+#mission-planner .mp-gimbal-body{ position: relative; overflow: hidden; background: #cfd8dc; cursor: ns-resize; }
+#mission-planner .mp-gimbal-map{ position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 #mission-planner .mp-gimbal-overlay{ position: absolute; inset: 0; pointer-events: none; }
 #mission-planner .mp-gimbal-message{ position: absolute; left: 12px; right: 12px; top: 40%; padding: 6px 8px; background: rgba(255,255,255,0.92); border-radius: 3px; text-align: center; }
 #mission-planner .mp-gimbal-message[hidden]{ display: none; }
 #mission-planner .mp-gimbal-text{ padding: 4px 6px 0 6px; font-weight: bold; color: #333; }
+#mission-planner .mp-gimbal-source{ padding: 0 6px; color: #555; }
+#mission-planner .mp-flash{ animation: mp-flash 1.2s ease-out; }
+@keyframes mp-flash{ from{ background-color: #ffe082; } to{ background-color: #fff; } }
 #mission-planner .mp-gimbal-hint{ padding: 0 6px 4px 6px; color: #777; font-size: 11px; }
 #mission-planner .mp-gimbal-frame{ fill: none; stroke: #fff; stroke-width: 1.5; filter: drop-shadow(0 0 1px rgba(0,0,0,0.9)); }
 #mission-planner .mp-gimbal-frame-ir{ stroke: #ff7043; stroke-dasharray: 5 3; }
