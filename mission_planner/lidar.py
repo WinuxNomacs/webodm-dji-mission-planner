@@ -66,7 +66,7 @@ OVERLAP = 40.0              # meters of lidar read around a unit, so that its ed
 FEATHER = 40.0              # meters over which lidar fades into AWS's terrain
 READ_RESOLUTION = 1.0       # meters on the ground: the EPT's detail read (101 MB a km2 measured, 2026-11-18)
 CELL = 1.0                  # meters on the ground: the DSM's cells
-SURFACE_VERSION = 2         # how the units' DSM and tiles are made; a unit built by an older one is built again once
+SURFACE_VERSION = 3         # how the units' DSM and tiles are made; a unit built by an older one is built again once
                             # (2: each point counts in its own cell only, and far tiles average, Phase 22)
 NOISE_CLASSES = (7, 18)     # ASPRS low and high noise
 # A unit's heights are taken as NAVD88 meters (what lidar_terrain.py converts) only when its lowest lidar lies within
@@ -425,6 +425,18 @@ def _stop(proc):
             continue
 
 
+def kept_classes():
+    """filters.range limits keeping every class but noise. PDAL ORs the ranges of one dimension, negated ones too, so
+    "Classification![7:7],Classification![18:18]" kept every point (checked with PDAL 2.6.2, 2026-11-30): the classes
+    kept are listed instead."""
+    ranges, start = [], 0
+    for c in sorted(NOISE_CLASSES) + [256]:
+        if c > start:
+            ranges.append("Classification[%d:%d]" % (start, c - 1))
+        start = c + 1
+    return ",".join(ranges)
+
+
 def dsm_pipeline(url, unit, out):
     left, bottom, right, top = tile_bounds(UNIT_ZOOM, *unit)
     lat = to_lonlat(0, (bottom + top) / 2)[1]
@@ -435,7 +447,7 @@ def dsm_pipeline(url, unit, out):
     return [
         {"type": "readers.ept", "filename": url, "resolution": READ_RESOLUTION * k,
          "bounds": "([%.3f, %.3f], [%.3f, %.3f])" % (left - o, left - o + n * cell, top + o - n * cell, top + o)},
-        {"type": "filters.range", "limits": ",".join("Classification![%d:%d]" % (c, c) for c in NOISE_CLASSES)},
+        {"type": "filters.range", "limits": kept_classes()},
         # radius: half a cell's diagonal, each point in its own cell (PDAL's default, the cell times the square root of
         # two, spreads a roof's height into every cell round it, about 1.4 m beyond its walls); window_size fills the
         # cells left empty

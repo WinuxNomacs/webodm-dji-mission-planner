@@ -6,6 +6,7 @@ the environment variable FAKE_PDAL says. Every test has its own lidar folder.
 """
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -14,8 +15,9 @@ import time
 from unittest import mock
 
 import numpy as np
+
 import requests
-from django.test import Client
+from django.test import Client, SimpleTestCase
 
 from app.plugins import disable_plugin, enable_plugin
 from app.tests.classes import BootTestCase
@@ -419,6 +421,25 @@ class TestBuild(LidarTestCase):
         os.remove(os.path.join(lidar.unit_folder(self.unit), "dsm.tif"))
         self.assertIsNone(lidar.read_state(self.unit))
         self.assertIsNone(lidar.tile_path(15, *self.unit))
+
+
+class TestNoiseFilter(SimpleTestCase):
+    """PDAL ORs a dimension's ranges, negated ones too: the filter lists the classes it keeps"""
+
+    def kept(self, limits):
+        kept = set()
+        for part in limits.split(","):
+            m = re.fullmatch(r"Classification\[(\d+):(\d+)\]", part)
+            self.assertIsNotNone(m, part)       # no negated range: ORed, it would keep everything
+            kept |= set(range(int(m.group(1)), int(m.group(2)) + 1))
+        return kept
+
+    def test_every_class_but_low_and_high_noise_is_kept(self):
+        self.assertEqual(self.kept(lidar.kept_classes()), set(range(256)) - {7, 18})
+
+    def test_the_surface_pipeline_uses_it(self):
+        pipeline = lidar.dsm_pipeline("https://example.com/ept.json", (8000, 12000), "/tmp/dsm.tif")
+        self.assertEqual([s["limits"] for s in pipeline if s["type"] == "filters.range"], [lidar.kept_classes()])
 
 
 class TestIndex(LidarTestCase):
