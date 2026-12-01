@@ -1,8 +1,9 @@
 """
 Tests of the lidar surface of the 3D view (lidar.py, the lidar/surface and lidar/tiles API, the settings page's size
 and clear). Nothing is downloaded and PDAL never runs: the index and AWS's tiles come from lidar._get, replaced, and
-lidar.PDAL points at a stand-in script that writes a DSM, fails, hangs, ignores SIGTERM or writes a broken file, as
-the environment variable FAKE_PDAL says. Every test has its own lidar folder.
+lidar.PDAL points at a stand-in script that writes a DSM and the gap layers (a canopy over the tree block), fails,
+hangs, ignores SIGTERM, writes a broken file, or leaves the gap layers out or broken, as the environment variable
+FAKE_PDAL says. Every test has its own lidar folder.
 """
 import json
 import os
@@ -29,6 +30,7 @@ SETTINGS = "/plugins/mission_planner/settings"
 LON, LAT = -79.528168, 41.4898          # the oblique AGL sample
 AWS_HEIGHT = 210.0
 GROUND, TREE = 214.0, 240.0           # the stand-in DSM: ground, with a tree block in the middle of each unit
+CANOPY = 222.0                        # the lowest branches of the tree block: 8 m open under them
 
 FAKE_PDAL = r'''#!%(python)s
 import json, os, signal, sys, time
@@ -48,22 +50,28 @@ if mode == "ignore_term":
     with open(os.environ["FAKE_PDAL_STARTED"], "w") as f:
         f.write(str(os.getpid()))
     time.sleep(60)
-w = pipeline[-1]
-if mode == "broken":
-    with open(w["filename"], "wb") as f:
-        f.write(b"not a tiff")
-    sys.exit(0)
 import numpy as np, rasterio
 from rasterio.transform import from_origin
-n, cell = w["width"], w["resolution"]
-values = np.full((n, n), %(ground)r, "float32")
-if mode == "empty":
-    values[:] = -9999
-else:
-    values[n // 2 - 50:n // 2 + 50, n // 2 - 50:n // 2 + 50] = %(tree)r
-with rasterio.open(w["filename"], "w", driver="GTiff", width=n, height=n, count=1, dtype="float32", crs="EPSG:3857",
-                   transform=from_origin(w["origin_x"], w["origin_y"] + n * cell, cell, cell), nodata=-9999) as d:
-    d.write(values, 1)
+for w in [s for s in pipeline if s["type"] == "writers.gdal"]:
+    layer = w.get("dimension", "Z")
+    if layer != "Z" and mode == "nogaps":
+        continue
+    if mode == "broken" and layer == "Z" or mode == "brokengaps" and layer != "Z":
+        with open(w["filename"], "wb") as f:
+            f.write(b"not a tiff")
+        continue
+    n, cell = w["width"], w["resolution"]
+    trees = (slice(n // 2 - 50, n // 2 + 50), slice(n // 2 - 50, n // 2 + 50))
+    values = np.full((n, n), {"Z": %(ground)r, "FloorZ": %(ground)r, "GroundZ": %(ground)r, "CeilZ": 99999, "BlockZ": -9999}[layer], "float32")
+    if layer == "Z":
+        values[trees] = %(tree)r
+    elif layer == "CeilZ" and mode != "notrees":
+        values[trees] = %(canopy)r
+    if mode == "empty":
+        values[:] = -9999
+    with rasterio.open(w["filename"], "w", driver="GTiff", width=n, height=n, count=1, dtype="float32", crs="EPSG:3857",
+                       transform=from_origin(w["origin_x"], w["origin_y"] + n * cell, cell, cell), nodata=-9999) as d:
+        d.write(values, 1)
 '''
 
 
@@ -111,6 +119,18 @@ def unit_at(lon, lat):
     return int((x + lidar.HALF) // s), int((lidar.HALF - y) // s)
 
 
+def gap_tile(z, x, y):
+    """(floor, height) of a gap tile, height 0 where there is no gap"""
+    import warnings
+    from rasterio.errors import NotGeoreferencedWarning
+    from rasterio.io import MemoryFile
+    with open(lidar.gap_tile_path(z, x, y), "rb") as f, warnings.catch_warnings():
+        warnings.simplefilter("ignore", NotGeoreferencedWarning)
+        with MemoryFile(f.read()) as m, m.open() as d:
+            bands = d.read()
+    return lidar.decode(bands[:3]), bands[3] * lidar.GAP_STEP
+
+
 def tile_heights(z, x, y):
     with open(lidar.tile_path(z, x, y), "rb") as f:
         return lidar.decode(lidar._read_png(f.read()))
@@ -123,7 +143,7 @@ class LidarTestCase(BootTestCase):
         self.web = Web()
         script = os.path.join(self.folder, "fake-pdal")
         with open(script, "w") as f:
-            f.write(FAKE_PDAL % {"python": sys.executable, "ground": GROUND, "tree": TREE})
+            f.write(FAKE_PDAL % {"python": sys.executable, "ground": GROUND, "tree": TREE, "canopy": CANOPY})
         os.chmod(script, os.stat(script).st_mode | stat.S_IEXEC)
         self.log = os.path.join(self.folder, "pdal.log")
         for p in (mock.patch.object(lidar, "root", return_value=os.path.join(self.folder, "lidar")),
@@ -393,7 +413,9 @@ class TestBuild(LidarTestCase):
 
     def test_the_dsm_counts_each_point_in_its_own_cell_only(self):
         self.build()
-        writer = self.pipelines()[0][-1]
+        writer = [s for s in self.pipelines()[0] if s["type"] == "writers.gdal"][0]
+        self.assertEqual(writer["output_type"], "max")
+        self.assertNotIn("dimension", writer)
         # PDAL's default radius (the cell times the square root of two) spreads a roof's height into the cells round it
         self.assertAlmostEqual(writer["radius"], writer["resolution"] * 2 ** 0.5 / 2)
 
@@ -440,6 +462,160 @@ class TestNoiseFilter(SimpleTestCase):
     def test_the_surface_pipeline_uses_it(self):
         pipeline = lidar.dsm_pipeline("https://example.com/ept.json", (8000, 12000), "/tmp/dsm.tif")
         self.assertEqual([s["limits"] for s in pipeline if s["type"] == "filters.range"], [lidar.kept_classes()])
+
+
+class TestOpenSpace(SimpleTestCase):
+    """The gap rule (lidar.open_space) on small rasters: 5 x 5 cells, ground 100 m seen everywhere, a canopy at 108 m"""
+    N = -9999
+
+    def layers(self):
+        floor = np.full((5, 5), 100.0)
+        ground = np.full((5, 5), 100.0)
+        ceiling = np.full((5, 5), 108.0)
+        blockers = np.full((5, 5), float(self.N))
+        return floor, ground, ceiling, blockers
+
+    def test_under_a_canopy_the_open_space_is_from_the_floor_to_the_lowest_branch(self):
+        floor, height = lidar.open_space(*self.layers())
+        self.assertEqual(floor[2, 2], 100.0)
+        self.assertEqual(height[2, 2], 8.0)
+
+    def test_a_cell_where_the_ground_was_not_seen_has_no_gap(self):
+        floor, ground, ceiling, blockers = self.layers()
+        ground[2, 2] = self.N
+        self.assertTrue(np.isnan(lidar.open_space(floor, ground, ceiling, blockers)[1][2, 2]))
+        self.assertEqual(lidar.open_space(floor, ground, ceiling, blockers)[1][2, 1], 8.0)
+
+    def test_one_low_branch_closes_the_cells_round_it(self):
+        floor, ground, ceiling, blockers = self.layers()
+        ceiling[2, 2] = 102.0
+        height = lidar.open_space(floor, ground, ceiling, blockers)[1]
+        self.assertTrue(np.isnan(height[1:4, 1:4]).all())
+        self.assertEqual(height[0, 0], 8.0)
+
+    def test_a_bush_raises_the_floor_of_the_cells_round_it(self):
+        floor, ground, ceiling, blockers = self.layers()
+        floor[2, 2] = 102.5
+        f, height = lidar.open_space(floor, ground, ceiling, blockers)
+        self.assertEqual((f[1, 1], height[1, 1]), (102.5, 5.5))
+        self.assertEqual(f[0, 0], 100.0)
+
+    def test_a_building_or_any_other_class_near_closes_the_gap(self):
+        floor, ground, ceiling, blockers = self.layers()
+        blockers[2, 2] = 106.0
+        height = lidar.open_space(floor, ground, ceiling, blockers)[1]
+        self.assertTrue(np.isnan(height[1:4, 1:4]).all())
+        self.assertEqual(height[0, 0], 8.0)
+
+    def test_a_gap_lower_than_three_meters_is_none(self):
+        floor, ground, ceiling, blockers = self.layers()
+        ceiling[:] = 100.0 + lidar.MIN_GAP - 0.1
+        self.assertTrue(np.isnan(lidar.open_space(floor, ground, ceiling, blockers)[1]).all())
+        ceiling[:] = 100.0 + lidar.MIN_GAP
+        self.assertFalse(np.isnan(lidar.open_space(floor, ground, ceiling, blockers)[1]).any())
+
+    def test_open_sky_or_cells_without_points_have_no_gap(self):
+        floor, ground, ceiling, blockers = self.layers()
+        ceiling[:] = 99999          # points, but no canopy
+        self.assertTrue(np.isnan(lidar.open_space(floor, ground, ceiling, blockers)[1]).all())
+        floor[:] = ground[:] = ceiling[:] = self.N
+        self.assertTrue(np.isnan(lidar.open_space(floor, ground, ceiling, blockers)[1]).all())
+
+    def test_a_gap_tile_keeps_the_floor_and_rounds_the_height_down(self):
+        bands = lidar.gap_tile(np.array([[100.0, 100.0, np.nan, 100.0]]), np.array([[8.1, 100.0, 5.0, np.nan]]))
+        self.assertEqual(list(bands[3, 0]), [32, 255, 0, 0])            # 8 m in quarter meters; 63.75 m at most
+        self.assertAlmostEqual(lidar.decode(bands[:3])[0, 0], 100.0, delta=0.01)
+
+    def test_the_pipeline_writes_the_layers_after_the_surface_in_one_chain_from_one_read(self):
+        layers = {n: "/tmp/%s.tif" % n for n in lidar.GAP_LAYERS}
+        pipeline = lidar.dsm_pipeline("https://example.com/ept.json", (8000, 12000), "/tmp/dsm.tif", layers)
+        self.assertEqual([s["type"] for s in pipeline].count("readers.ept"), 1)
+        writers = [s for s in pipeline if s["type"] == "writers.gdal"]
+        self.assertEqual([w["filename"] for w in writers], ["/tmp/dsm.tif"] + [layers[n] for n in lidar.GAP_LAYERS])
+        self.assertTrue(all("inputs" not in s for s in pipeline))
+        self.assertEqual([w.get("window_size") for w in writers], [3, 0, 0, 0, 0])
+        assign = " ".join(next(s for s in pipeline if s["type"] == "filters.assign")["value"])
+        self.assertIn("FloorZ = Z WHERE Classification == 2 || Classification == 3 || Classification == 9", assign)
+        self.assertIn("CeilZ = Z WHERE Classification == 4 || Classification == 5", assign)
+        self.assertIn("BlockZ = Z WHERE !(Classification == 2 || Classification == 3 || Classification == 9 || "
+                      "Classification == 4 || Classification == 5)", assign)
+
+
+class TestGaps(LidarTestCase):
+    def middle(self):
+        """The zoom-18 tile whose top left corner is the unit's middle, inside the tree block"""
+        return 18, self.unit[0] * 8 + 4, self.unit[1] * 8 + 4
+
+    def gaps_note(self):
+        return lidar.gaps_note(self.unit)
+
+    def test_a_built_unit_has_gap_tiles_open_under_its_trees_only(self):
+        self.assertEqual(self.build()["state"], "done")
+        x, y = self.unit
+        self.assertEqual(sum(1 for tx in range(x * 8, x * 8 + 8) for ty in range(y * 8, y * 8 + 8)
+                             if lidar.gap_tile_path(18, tx, ty)), 64)
+        floor, height = gap_tile(*self.middle())
+        self.assertAlmostEqual(floor[10, 10], GROUND, delta=0.01)
+        self.assertEqual(height[10, 10], CANOPY - GROUND)
+        self.assertEqual(height[0, 255], 0)          # east of the tree block: open ground
+        self.assertGreater(self.gaps_note()["cells"], 0)
+        self.assertIsNone(lidar.gap_tile_path(17, x * 4, y * 4))
+
+    def test_gap_layers_pdal_did_not_write_leave_the_unit_built_without_gaps(self):
+        st = self.build(mode="nogaps")
+        self.assertEqual(st["state"], "done")
+        self.assertIsNotNone(lidar.tile_path(15, *self.unit))
+        self.assertIsNone(lidar.gap_tile_path(*self.middle()))
+        self.assertIn("no readable floor raster", self.gaps_note()["message"])
+
+    def test_gap_layers_that_do_not_read_leave_the_unit_built_without_gaps(self):
+        self.assertEqual(self.build(mode="brokengaps")["state"], "done")
+        self.assertIsNone(lidar.gap_tile_path(*self.middle()))
+        self.assertIn("no readable", self.gaps_note()["message"])
+
+    def test_a_rebuild_whose_gaps_fail_removes_the_old_gaps(self):
+        self.build()
+        self.assertIsNotNone(lidar.gap_tile_path(*self.middle()))
+        self.build(mode="nogaps")
+        self.assertIsNone(lidar.gap_tile_path(*self.middle()))
+        self.assertFalse(os.path.exists(os.path.join(lidar.unit_folder(self.unit), "gaps.tif")))
+
+    def test_lidar_without_vegetation_classes_has_no_gaps_and_says_why(self):
+        self.assertEqual(self.build(mode="notrees")["state"], "done")
+        self.assertEqual(gap_tile(*self.middle())[1].max(), 0)
+        self.assertEqual(self.gaps_note(), {"cells": 0, "message": "the lidar here has no trees classed"})
+
+    def test_gap_tiles_that_cannot_be_made_leave_the_unit_its_surface(self):
+        with mock.patch.object(lidar, "gap_tile", side_effect=ValueError("bad")):
+            st = self.build()
+        self.assertEqual(st["state"], "done")
+        self.assertIsNotNone(lidar.tile_path(18, *self.middle()[1:]))
+        self.assertIsNone(lidar.gap_tile_path(*self.middle()))
+        self.assertIn("gap tiles could not be made", self.gaps_note()["message"])
+
+    def test_a_full_disk_while_writing_the_gaps_fails_the_unit(self):
+        real = os.replace
+
+        def full(src, dst):
+            if dst.endswith("gaps.tif"):
+                raise OSError(28, "No space left on device")
+            return real(src, dst)
+        with mock.patch.object(lidar.os, "replace", side_effect=full):
+            st = self.build()
+        self.assertEqual(st["state"], "failed")
+        self.assertIn("disk is full", st["message"])
+        self.assertEqual([n for n in os.listdir(lidar.unit_folder(self.unit)) if n.startswith(".build-")], [])
+
+    def test_a_full_disk_while_writing_the_gap_tiles_fails_the_unit(self):
+        real = lidar._write_tile
+
+        def full(folder, z, x, y, content, kind="tiles"):
+            if kind == "gaps":
+                raise OSError(28, "No space left on device")
+            return real(folder, z, x, y, content, kind)
+        with mock.patch.object(lidar, "_write_tile", side_effect=full):
+            st = self.build()
+        self.assertEqual(st["state"], "failed")
 
 
 class TestIndex(LidarTestCase):
@@ -578,6 +754,7 @@ class TestLidarApi(LidarTestCase):
     def test_anonymous_users_are_refused(self):
         self.assertIn(Client().get(API + "lidar/surface", {"bounds": "1,2,3,4"}).status_code, (401, 403))
         self.assertIn(Client().get(API + "lidar/tiles/15/1/1.png").status_code, (401, 403))
+        self.assertIn(Client().get(API + "lidar/gaps/18/1/1.png").status_code, (401, 403))
 
     def test_a_post_queues_the_units_and_a_get_answers_their_states(self):
         with mock.patch.object(lidar, "_enqueue") as enqueue:
@@ -606,6 +783,15 @@ class TestLidarApi(LidarTestCase):
         self.assertEqual(res["Content-Type"], "image/png")
         self.assertEqual(self.client.get(API + "lidar/tiles/14/1/1.png").status_code, 404)
         self.assertEqual(self.client.get(API + "lidar/tiles/18/999999999/1.png").status_code, 404)
+
+    def test_a_built_gap_tile_is_served_and_others_are_404(self):
+        x, y = self.unit[0] * 8, self.unit[1] * 8
+        self.assertEqual(self.client.get(API + "lidar/gaps/18/%d/%d.png" % (x, y)).status_code, 404)
+        self.build()
+        res = self.client.get(API + "lidar/gaps/18/%d/%d.png" % (x, y))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res["Content-Type"], "image/png")
+        self.assertEqual(self.client.get(API + "lidar/gaps/15/%d/%d.png" % self.unit).status_code, 404)
 
     def test_a_tile_removed_while_it_is_served_is_404(self):
         # the lidar folder's cap can remove a unit between finding its tile and reading it

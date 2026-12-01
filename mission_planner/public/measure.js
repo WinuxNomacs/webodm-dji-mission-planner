@@ -1,5 +1,6 @@
 // The editors' Pointer tool: each click on the map puts a dot there, labelled with the height above sea level of the
-// surface under it ("216.2 m ASL", read like the pointer tooltip's, pointer_height.js); from the second dot on, a
+// surface under it ("216.2 m ASL", read like the pointer tooltip's, pointer_height.js, with the open space under trees
+// there: "216.2 m ASL, open up to 6.5 m above the ground"); from the second dot on, a
 // dotted line joins it to the one before, labelled in its middle with the difference ("+12.3 m": the later dot minus
 // the earlier). A click on a dot clears them all, as does the editor when another tool is chosen. Nothing is saved.
 // Plain ES5, the map and MapLibre passed in, so that it can be tested.
@@ -7,11 +8,12 @@
     var M_TO_FT = 3.28084, ID = "mp-measure";
     var Height = root.MissionPlannerPointerHeight || (typeof require === "function" ? require("./pointer_height") : null);
 
-    // A dot's label: "216.2 m ASL" (as the pointer tooltip says it), "…" while it is read, "no height" when it can't be
-    function dotText(height, system) {
+    // A dot's label: "216.2 m ASL" (as the pointer tooltip says it, with the open space under trees: open, meters),
+    // "…" while it is read, "no height" when it can't be
+    function dotText(height, system, open) {
         if (height === undefined) return "…";
         if (height === null || !isFinite(height)) return "no height";
-        return Height.formatHeight(height, system) + " ASL";
+        return Height.formatHeight(height, system) + " ASL" + Height.openText(open, system);
     }
 
     // The difference from one dot to the next (to minus from), one decimal, in the editor's units: "+12.3 m", "-4.0 ft".
@@ -39,7 +41,7 @@
         })};
     }
 
-    // opts: {maplibregl, map, doc, heightAt(lng, lat) -> Promise<{height} | null>, units() -> "metric" | "imperial",
+    // opts: {maplibregl, map, doc, heightAt(lng, lat) -> Promise<{height, open?} | null>, units() -> "metric" | "imperial",
     //        before: a layer id the lines go under (optional)}
     // Returns {click(e) -> handled: a MapLibre click (on a dot: clear; else a new dot), clear(), relabel(), reread(), count()}
     function createMeasure(opts) {
@@ -68,7 +70,7 @@
 
         function show() {
             var system = opts.units();
-            dots.forEach(function (d) { d.label.textContent = dotText(d.height, system); });
+            dots.forEach(function (d) { d.label.textContent = dotText(d.height, system, d.open); });
             diffs.forEach(function (m) { m.remove(); });
             diffs = segments(dots.map(function (d) { return d.lngLat; })).map(function (s) {
                 var text = diffText(dots[s.from].height, dots[s.to].height, system);
@@ -86,6 +88,7 @@
             opts.heightAt(dot.lngLat[0], dot.lngLat[1]).then(function (h) {
                 if (dots.indexOf(dot) < 0) return;
                 dot.height = h && isFinite(h.height) ? h.height : null;
+                dot.open = h ? h.open : undefined;
                 show();
             }, function () {
                 if (dots.indexOf(dot) < 0) return;

@@ -171,6 +171,14 @@ describe("pointer tooltip", () => {
         expect(tip.element.classList.contains("mp-route-below")).toBe(false);
     });
 
+    it("adds the open space under trees where there is one", async () => {
+        const tip = make(() => Promise.resolve({height: 240.46, source: "lidar", open: 8}));
+        await tip.move({x: 0, y: 0}, {lng: LNG, lat: LAT});
+        expect(tip.element.textContent).toBe("240.5 m ASL, open up to 8.0 m above the ground");
+        expect(P.tooltipText(240.46, "imperial", {height: 230}, 8)).toBe("789 ft ASL, route 34 ft below, open up to 26 ft above the ground");
+        expect(P.tooltipText(240.46, "metric", null, 0)).toBe("240.5 m ASL");
+    });
+
     it("gives the route's height in feet too", () => {
         expect(P.tooltipText(240.46, "imperial", {height: 278.5})).toBe("789 ft ASL, route 125 ft above");
     });
@@ -339,5 +347,65 @@ describe("a tile that comes with its pixels", () => {
         const reader = P.createHeightReader({load: () => Promise.resolve({data: {image: true}, rgba}), isBuilt: () => true, decode});
         expect(await reader.heightAt(LNG, LAT)).toEqual({height: 233.5, source: "lidar"});
         expect(decode).not.toHaveBeenCalled();
+    });
+});
+
+// A gap tile: the floor in Terrarium's RGB and the open space's height in the alpha (quarter meters), everywhere but
+// where `closed(px, py)` says
+function gapTile(floor, height, closed = () => false) {
+    const rgba = tile(floor);
+    for (let py = 0; py < 256; py++) for (let px = 0; px < 256; px++) rgba[(py * 256 + px) * 4 + 3] = closed(px, py) ? 0 : height / P.GAP_STEP;
+    return rgba;
+}
+
+describe("the open space under trees", () => {
+    // A canopy whose top is 240 m and whose open space is from 214 m to 222 m everywhere (8 m)
+    const make = ({built = true, gaps = true, surface = () => tile(240), gapTiles = () => gapTile(214, 8)} = {}) => {
+        const loads = [];
+        const reader = P.createHeightReader({
+            load: (z, x, y) => Promise.resolve({data: surface(z, x, y)}),
+            isBuilt: () => built,
+            hasGaps: () => gaps,
+            loadGaps: (z, x, y) => { loads.push([z, x, y]); const t = gapTiles(z, x, y); return t instanceof Error ? Promise.reject(t) : Promise.resolve({data: t}); },
+            decode: data => Promise.resolve(data)
+        });
+        return {reader, loads};
+    };
+    const at = (dx, dy) => [LNG + dx / (111320 * Math.cos(LAT * Math.PI / 180)), LAT + dy / 110540];
+    const item = (low, high = low) => ({segment: [...at(0, 0), ...at(20, 0)], low, high});
+
+    it("is read with the height under the pointer where the lidar's gaps apply", async () => {
+        expect(await make().reader.heightAt(LNG, LAT)).toEqual({height: 240, source: "lidar", open: 8});
+        const none = make({gaps: false});
+        expect(await none.reader.heightAt(LNG, LAT)).toEqual({height: 240, source: "lidar"});
+        expect(none.loads).toEqual([]);
+        expect(await make({gapTiles: () => gapTile(214, 8, () => true)}).reader.heightAt(LNG, LAT)).toEqual({height: 240, source: "lidar"});
+        expect(await make({gapTiles: () => new Error("offline")}).reader.heightAt(LNG, LAT)).toEqual({height: 240, source: "lidar"});
+    });
+
+    it("lets a piece pass under trees when it keeps the margin from the floor and from the canopy", async () => {
+        const {reader} = make();
+        expect(await reader.bandUnder([item(218), item(214.5), item(221.5), item(216, 220)], 1, 1)).toEqual([true, false, false, true]);
+        expect(await reader.bandUnder([item(218)], 4, 4)).toEqual([true]);         // 214 + 4 <= 218 <= 222 - 4
+        expect(await reader.bandUnder([item(218)], 5, 5)).toEqual([false]);
+    });
+
+    it("lets open ground beside the trees through, but not a spot without open space under its canopy", async () => {
+        const t = P.tileAt(...at(10, 2), 18);
+        const spot = (z, x, y) => x === t.x && y === t.y;
+        // a spot of open ground 2 m off the piece, within a band of 3 m: clear of it
+        const ground = make({surface: (z, x, y) => tile(240, spot(z, x, y) ? {px: t.px, py: t.py, height: 214} : null),
+                             gapTiles: (z, x, y) => gapTile(214, 8, (px, py) => spot(z, x, y) && px === t.px && py === t.py)});
+        expect(await ground.reader.bandUnder([item(218)], 3, 1)).toEqual([true]);
+        // a trunk or a building's edge there (no open space under the surface): not under
+        const trunk = make({gapTiles: (z, x, y) => gapTile(214, 8, (px, py) => spot(z, x, y) && px === t.px && py === t.py)});
+        expect(await trunk.reader.bandUnder([item(218)], 3, 1)).toEqual([false]);
+        expect(await trunk.reader.bandUnder([item(218)], 1, 1)).toEqual([true]);      // out of a narrower band
+    });
+
+    it("is never more open than the data: no gaps, no lidar or a tile not loaded is not under", async () => {
+        expect(await make({gaps: false}).reader.bandUnder([item(218)], 1, 1)).toEqual([false]);
+        expect(await make({built: false}).reader.bandUnder([item(218)], 1, 1)).toEqual([false]);
+        expect(await make({gapTiles: () => new Error("offline")}).reader.bandUnder([item(218)], 1, 1)).toEqual([false]);
     });
 });

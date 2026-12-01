@@ -8,10 +8,7 @@ to its title.
 
 **Up next**
 
-1. **Phase 28: open space under trees in the collision check** (the user, 2026-11-30): the lidar surface keeps only
-   the highest point of each cell, so a route under a tree canopy shows as a collision. A second surface from the same
-   lidar read marks where there is open space under trees. Planned 2026-11-30; design, decisions and the failure list
-   in the Phase 28 section.
+Empty: ask the user what comes next.
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
 commits, then make it public.
@@ -57,6 +54,13 @@ the geoid grid, readable download errors, double downloads, and the remembered m
    access to it is withdrawn); revisit if a user meets one.
 
 **Done**
+- **Phase 28: open space under trees in the collision check** (2026-11-30, `phase-28-under-trees`): the same PDAL read
+  writes four more rasters (`lidar.dsm_pipeline` with layers), `lidar.open_space` keeps the gaps, `gaps.tif` and the
+  zoom-18 RGBA gap tiles (`lidar.gap_tile`, `make_gap_tiles`, served at `lidar/gaps`, `api.LidarGapTileView`),
+  SURFACE_VERSION 4. The editors read them (`pointer_height.bandUnder`, `lidar_surface.loadGaps`): pieces near the
+  surface that pass under trees are UNDER in `route_3d.collide`, purple in 2D and 3D, counted in `collisionText`; the
+  tooltip and the Pointer tool's dots add "open up to". Tests: `test_lidar` (TestOpenSpace, TestGaps, the API; each
+  failure injected), Jest (`pointer_height`, `route_3d`, `measure`); live: `under_trees_check.js`.
 - **Phase 27: timed photos, the thermal camera alone, and an area's ground over the takeoff point** (2026-11-30,
   `phase-27-timed-photos`): "Timed interval shot" in every editor but DJI Fly's, the seconds the photo spacing takes
   at the speed (`wpml.photo_seconds`), written as FlightHub 2 and Pilot 2 write an area pass (`wpml.start_time_lapse`,
@@ -1421,6 +1425,24 @@ side panel line and the Pointer text; a live check over trees on the user's plac
 
 **First step when building:** on the user's place, the heights above ground of classes 3, 4 and 5, PDAL's branching
 on the image's pinned PDAL, and the build's extra time and size; then fix the classes and MIN_GAP.
+
+**Built** (2026-11-30), with what the first step changed in the design:
+- Measured on the user's place: low vegetation (3) 0 to 3 m above the ground, medium (4) 3 to 6 m, high (5) above 6 m,
+  buildings (6) from about 2.7 m, unclassified (1) at ground level, also water (9) and class 10. So the **floor** is
+  classes 2, 3 and 9 and the **ceiling** 4 and 5 (medium vegetation is canopy here, not floor); every other class but
+  noise **blocks** a gap within its 3 x 3 cells (a building's edge, a wire). MIN_GAP 3 m: 40% of the canopy's cells
+  there have a gap (median 5.5 m); 21% of all cells are blocked.
+- PDAL 2.6.2 runs only the last of several writers that branch from one stage (`tag`/`inputs`), and `filters.merge`
+  of writers crashed (exit -11): the layers are one chain instead, each point's height copied into one dimension per
+  layer (`filters.ferry`, `filters.assign` with a sentinel where its class is not the layer's), a writer per dimension.
+  The build went from about 6-7 s to 11.8 s for the unit measured.
+- One tile set instead of two: zoom-18 RGBA tiles only (the floor in Terrarium RGB, the open height in the alpha by
+  0.25 m, 0 for none; nearest cell, no AWS blend), since only the collision check and the Pointer read them, both at
+  zoom 18. About 1.5 to 1.8 MB more a unit (gaps.tif and 64 tiles, on 9 to 10 MB). The noise filter's bug found on
+  the way (it kept every point) was fixed first, on its own branch.
+- A piece is UNDER when every surface pixel within the margin of it is either the margin below its lowest point or has
+  a gap whose floor is the margin below it and whose top is the margin above its highest point; a unit without gaps,
+  under a task's surface, or a tile not loaded is never under. UNDER pieces get no yellow round them.
 
 ## Phase 27: timed photos and the thermal camera alone (requested 2026-11-30, built the same day)
 

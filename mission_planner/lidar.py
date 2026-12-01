@@ -16,6 +16,9 @@ and the editor polls their states (states). Everything lives in WebODM's plugin 
     mission_planner_data/lidar/units/<x>_<y>/status.json  queued, building, done, none (no lidar there) or failed
     mission_planner_data/lidar/units/<x>_<y>/dsm.tif      the unit's DSM, with OVERLAP meters around it
     mission_planner_data/lidar/units/<x>_<y>/tiles/<z>/<x>/<y>.png
+    mission_planner_data/lidar/units/<x>_<y>/gaps.tif     the open space under trees: its floor and height (open_space)
+    mission_planner_data/lidar/units/<x>_<y>/gaps.json    how many cells have a gap, or why there are none
+    mission_planner_data/lidar/units/<x>_<y>/gaps/18/<x>/<y>.png   the gaps at zoom 18 (gap_tile)
     mission_planner_data/lidar/units/<x>_<y>/used         its time: when a route last asked for the unit
     mission_planner_data/lidar/units/<x>_<y>/usage.json   the unit's bytes on disk, kept when its tiles are made
 
@@ -26,6 +29,12 @@ usage.json, not every tile (usage).
 A unit's tiles are its own lidar, faded into AWS's tile over FEATHER meters where no lidar reaches: at holes, and at
 its edges facing a neighbour that has none built. When a neighbour is built, the unit's tiles are made again, so
 two built units meet lidar to lidar.
+
+The surface is one height per cell (2.5D): a tree is solid to the ground. The same read of the lidar also finds the open
+space under trees (open_space), which the editors' collision check and Pointer read from the gap tiles: the ground was
+seen in the cell, its floor (ground, low vegetation) and ceiling (medium and high vegetation) are at least MIN_GAP
+apart, and nothing else (a building, a bridge, an unclassified point) is near. A project without vegetation classes, or
+a unit whose gaps fail, has none: solid, as the surface shows it, never more open than the lidar says.
 
 Unattended (in the worker): every wait has a deadline (PDAL is stopped, then killed), every write goes to a temporary
 name renamed into place, a state that does not read is set aside and the unit built again, a failure is written into
@@ -66,9 +75,18 @@ OVERLAP = 40.0              # meters of lidar read around a unit, so that its ed
 FEATHER = 40.0              # meters over which lidar fades into AWS's terrain
 READ_RESOLUTION = 1.0       # meters on the ground: the EPT's detail read (101 MB a km2 measured, 2026-11-18)
 CELL = 1.0                  # meters on the ground: the DSM's cells
-SURFACE_VERSION = 3         # how the units' DSM and tiles are made; a unit built by an older one is built again once
+SURFACE_VERSION = 4         # how the units' DSM and tiles are made; a unit built by an older one is built again once
                             # (2: each point counts in its own cell only, and far tiles average, Phase 22)
 NOISE_CLASSES = (7, 18)     # ASPRS low and high noise
+# The open space under trees. At the user's test place (USGS_LPC_IL_4County_Cook_2017_LAS_2019, measured 2026-11-30)
+# low vegetation (3) is 0 to 3 m above the ground, medium (4) 3 to 6 m, high (5) above 6 m: the floor is what is flown
+# over, the ceiling the canopy. Every other class but noise (unclassified, buildings, bridges, wires...) blocks a gap.
+GROUND_CLASS = 2
+FLOOR_CLASSES = (2, 3, 9)   # ground, low vegetation, water
+CEILING_CLASSES = (4, 5)    # medium and high vegetation
+MIN_GAP = 3.0               # meters from the floor to the ceiling: 40% of the canopy's cells there have one (median 5.5 m)
+GAP_ZOOM = 18
+GAP_STEP = 0.25             # meters of a gap's height in its tile's alpha (0: no gap; up to 63.75 m)
 # A unit's heights are taken as NAVD88 meters (what lidar_terrain.py converts) only when its lowest lidar lies within
 # DATUM_TOLERANCE of AWS's bare-ground tile (NAVD88 in the US, as the spike measured): the EPT says nothing of its
 # vertical datum (its srs is EPSG:3857 alone, checked 2026-11-18), and ellipsoidal heights would be 8 to 50 m off in
@@ -437,24 +455,77 @@ def kept_classes():
     return ",".join(ranges)
 
 
-def dsm_pipeline(url, unit, out):
+def _is_class(classes):
+    return " || ".join("Classification == %d" % c for c in classes)
+
+
+def dsm_pipeline(url, unit, out, layers=None):
+    """
+    The PDAL pipeline that writes the unit's DSM to `out`; with `layers` ({"floor", "ground", "ceiling", "blockers"}:
+    paths) also the rasters open_space reads, from the same read: each point's height is copied into one dimension per
+    layer (a sentinel where its class is not that layer's), and a writer per dimension follows the surface's. PDAL runs
+    only the last of several writers that branch from one stage (and filters.merge of writers crashed, PDAL 2.6.2,
+    2026-11-30): the writers are one chain, each passing the points on.
+    """
     left, bottom, right, top = tile_bounds(UNIT_ZOOM, *unit)
     lat = to_lonlat(0, (bottom + top) / 2)[1]
     k = scale(lat)
     o = OVERLAP * k
     cell = CELL * k
     n = int(math.ceil((right - left + 2 * o) / cell))
-    return [
+    # radius: half a cell's diagonal, each point in its own cell (PDAL's default, the cell times the square root of
+    # two, spreads a roof's height into every cell round it, about 1.4 m beyond its walls); window_size fills the
+    # cells left empty
+    grid = {"type": "writers.gdal", "resolution": cell, "radius": cell * math.sqrt(2) / 2,
+            "nodata": -9999, "data_type": "float32", "gdaldriver": "GTiff", "gdalopts": "COMPRESS=DEFLATE,PREDICTOR=3",
+            "origin_x": left - o, "origin_y": top + o - n * cell, "width": n, "height": n, "override_srs": "EPSG:3857"}
+    pipeline = [
         {"type": "readers.ept", "filename": url, "resolution": READ_RESOLUTION * k,
          "bounds": "([%.3f, %.3f], [%.3f, %.3f])" % (left - o, left - o + n * cell, top + o - n * cell, top + o)},
         {"type": "filters.range", "limits": kept_classes()},
-        # radius: half a cell's diagonal, each point in its own cell (PDAL's default, the cell times the square root of
-        # two, spreads a roof's height into every cell round it, about 1.4 m beyond its walls); window_size fills the
-        # cells left empty
-        {"type": "writers.gdal", "filename": out, "output_type": "max", "resolution": cell, "radius": cell * math.sqrt(2) / 2, "window_size": 3,
-         "nodata": -9999, "data_type": "float32", "gdaldriver": "GTiff", "gdalopts": "COMPRESS=DEFLATE,PREDICTOR=3",
-         "origin_x": left - o, "origin_y": top + o - n * cell, "width": n, "height": n, "override_srs": "EPSG:3857"},
+        dict(grid, filename=out, output_type="max", window_size=3),
     ]
+    if layers:
+        pipeline += [
+            {"type": "filters.ferry", "dimensions": "=>FloorZ, =>GroundZ, =>CeilZ, =>BlockZ"},
+            {"type": "filters.assign", "value": [
+                "FloorZ = -9999", "GroundZ = -9999", "CeilZ = 99999", "BlockZ = -9999",
+                "FloorZ = Z WHERE " + _is_class(FLOOR_CLASSES),
+                "GroundZ = Z WHERE " + _is_class((GROUND_CLASS,)),
+                "CeilZ = Z WHERE " + _is_class(CEILING_CLASSES),
+                "BlockZ = Z WHERE !(%s)" % _is_class(FLOOR_CLASSES + CEILING_CLASSES)]},
+            # window_size 0: a cell is only what was seen in it (the ground seen there, a blocker there)
+            dict(grid, filename=layers["floor"], dimension="FloorZ", output_type="max", window_size=0),
+            dict(grid, filename=layers["ground"], dimension="GroundZ", output_type="max", window_size=0),
+            dict(grid, filename=layers["ceiling"], dimension="CeilZ", output_type="min", window_size=0),
+            dict(grid, filename=layers["blockers"], dimension="BlockZ", output_type="max", window_size=0),
+        ]
+    return pipeline
+
+
+GAP_LAYERS = ("floor", "ground", "ceiling", "blockers")
+
+
+def open_space(floor, ground, ceiling, blockers):
+    """
+    (floor, height) of the open space under trees in each cell: NaN where there is none. The inputs are the rasters
+    dsm_pipeline writes (-9999 where a cell has none of a layer's points, 99999 in the ceiling's where it has points but
+    no canopy). A cell has a gap where its ground was seen, no blocker is in its 3 x 3 cells, and the lowest ceiling of
+    its 3 x 3 cells is at least MIN_GAP above their highest floor (one branch missed by the lidar does not open a gap);
+    the floor and height given are those of the 3 x 3 cells.
+    """
+    from scipy.ndimage import maximum_filter, minimum_filter
+    floor = np.asarray(floor, dtype="float64")
+    ceiling = np.asarray(ceiling, dtype="float64")
+    f = np.where(floor > -9000, floor, -np.inf)
+    c = np.where((ceiling > -9000) & (ceiling < 90000), ceiling, np.inf)
+    f3 = maximum_filter(f, size=3, mode="nearest")
+    c3 = minimum_filter(c, size=3, mode="nearest")
+    blocked = maximum_filter(np.asarray(blockers) > -9000, size=3, mode="nearest")
+    with np.errstate(invalid="ignore"):
+        height = c3 - f3
+        gap = (np.asarray(ground) > -9000) & ~blocked & np.isfinite(f3) & np.isfinite(c3) & (height >= MIN_GAP)
+    return np.where(gap, f3, np.nan), np.where(gap, height, np.nan)
 
 
 def build_units(units):
@@ -498,7 +569,8 @@ def build_unit(unit):
     work = tempfile.mkdtemp(dir=folder, prefix=".build-")
     try:
         dsm = os.path.join(work, "dsm.tif")
-        run_pdal(dsm_pipeline(url, unit, dsm))
+        layers = {name: os.path.join(work, name + ".tif") for name in GAP_LAYERS}
+        run_pdal(dsm_pipeline(url, unit, dsm, layers))
         try:
             with rasterio.open(dsm) as src:
                 values = src.read(1)
@@ -508,6 +580,7 @@ def build_unit(unit):
             write_state(unit, "none", "the lidar has no points here")
             return
         os.replace(dsm, os.path.join(folder, "dsm.tif"))
+        build_gaps(unit, layers, work)
     except OSError as e:
         if e.errno == errno.ENOSPC:
             raise LidarError("the disk is full") from e
@@ -524,6 +597,72 @@ def build_unit(unit):
                 make_tiles(neighbour)
             except Exception:  # the neighbour keeps its old tiles (faded at this edge): not this unit's failure
                 logger.exception("DJI Mission Planner lidar: the tiles of unit %s could not be made again", neighbour)
+
+
+def build_gaps(unit, layers, work):
+    """
+    The unit's gaps.tif (bands: the floor, the height; -9999 where there is no gap) from the layers PDAL wrote, and its
+    gaps.json. Gaps that cannot be made leave the unit with none (its surface is still built): logged, gaps.json says
+    why. A full disk fails the build, as the surface's does.
+    """
+    import rasterio
+    folder = unit_folder(unit)
+    target = os.path.join(folder, "gaps.tif")
+    try:
+        values, profile = {}, None
+        for name in GAP_LAYERS:
+            try:
+                with rasterio.open(layers[name]) as src:
+                    values[name] = src.read(1)
+                    profile = profile or src.profile
+            except Exception as e:  # rasterio raises several kinds for a missing or broken file
+                raise LidarError("PDAL wrote no readable %s raster" % name) from e
+        shapes = {v.shape for v in values.values()}
+        if len(shapes) != 1:
+            raise LidarError("PDAL wrote rasters of different sizes")
+        floor, height = open_space(*(values[name] for name in GAP_LAYERS))
+        cells = int(np.isfinite(height).sum())
+        canopy = bool(((values["ceiling"] > -9000) & (values["ceiling"] < 90000)).any())
+        out = os.path.join(work, "gaps.tif")
+        profile.update(count=2, dtype="float32", nodata=-9999)
+        with rasterio.open(out, "w", **profile) as dst:
+            dst.write(np.nan_to_num(floor, nan=-9999).astype("float32"), 1)
+            dst.write(np.nan_to_num(height, nan=-9999).astype("float32"), 2)
+        os.replace(out, target)
+        message = "" if cells else ("no gap under the trees here" if canopy else "the lidar here has no trees classed")
+        _write_json(os.path.join(folder, "gaps.json"), {"cells": cells, "message": message})
+    except OSError as e:
+        if e.errno == errno.ENOSPC:
+            raise
+        logger.exception("DJI Mission Planner lidar: the gaps of unit %s could not be written", unit)
+        _no_gaps(unit, "the gaps could not be written (%s)" % (e.strerror or type(e).__name__))
+    except Exception as e:  # the surface is built: the unit is only without gaps
+        logger.exception("DJI Mission Planner lidar: unit %s has no gaps", unit)
+        _no_gaps(unit, str(e) if isinstance(e, LidarError) else "unexpected error (%s)" % type(e).__name__)
+
+
+def _no_gaps(unit, message):
+    """The unit left without gaps (its gaps.tif and gap tiles removed), gaps.json saying why"""
+    folder = unit_folder(unit)
+    try:
+        os.remove(os.path.join(folder, "gaps.tif"))
+    except FileNotFoundError:
+        pass
+    shutil.rmtree(os.path.join(folder, "gaps"), ignore_errors=True)
+    try:
+        _write_json(os.path.join(folder, "gaps.json"), {"cells": 0, "message": message})
+    except OSError:
+        logger.warning("DJI Mission Planner lidar: the gaps of unit %s could not be noted", unit)
+
+
+def gaps_note(unit):
+    """{"cells", "message"} of the unit's gaps, None when unknown"""
+    try:
+        with open(os.path.join(unit_folder(unit), "gaps.json")) as f:
+            note = json.load(f)
+        return note if isinstance(note, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
 def neighbours(unit):
@@ -547,9 +686,10 @@ def encode(heights):
 
 
 def _png(rgb):
+    """The PNG of an RGB (3 bands) or RGBA (4) array"""
     from rasterio.io import MemoryFile
     with MemoryFile() as m:
-        with m.open(driver="PNG", width=rgb.shape[2], height=rgb.shape[1], count=3, dtype="uint8") as d:
+        with m.open(driver="PNG", width=rgb.shape[2], height=rgb.shape[1], count=rgb.shape[0], dtype="uint8") as d:
             d.write(rgb)
         return m.read()
 
@@ -635,14 +775,68 @@ def make_tiles(unit):
                         reproject(aws, ground, src_transform=aws_transform, src_crs=crs, dst_transform=t, dst_crs=crs,
                                   resampling=Resampling.bilinear)
                         _write_tile(folder, z, tx, ty, _png(encode(ground * (1 - w) + lidar * w)))
+            make_gap_tiles(unit)
             _write_json(os.path.join(folder, "tiles.json"), {"made": time.time_ns() // 1000})
             _record_size(unit)
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def _write_tile(folder, z, x, y, content):
-    path = os.path.join(folder, "tiles", str(z), str(x), "%d.png" % y)
+def gap_tile(floor, height):
+    """
+    A gap tile's RGBA bands: the floor in Terrarium's RGB, the height in the alpha by GAP_STEP (rounded down: never more
+    open than measured), 0 where there is no gap (floor or height NaN)
+    """
+    floor = np.asarray(floor, dtype="float64")
+    height = np.asarray(height, dtype="float64")
+    gap = np.isfinite(floor) & np.isfinite(height) & (height > 0)
+    rgb = encode(np.where(gap, floor, 0))
+    with np.errstate(invalid="ignore"):
+        alpha = np.where(gap, np.clip(np.floor(np.nan_to_num(height) / GAP_STEP), 1, 255), 0).astype("uint8")
+    return np.concatenate([rgb, alpha[None]])
+
+
+def make_gap_tiles(unit):
+    """
+    The unit's zoom-18 gap tiles from its gaps.tif (nearest cell: a gap is not spread into the cells round it). A unit
+    without gaps.tif has no gap tiles; one whose tiles fail loses them all (logged), keeping its surface. A full disk
+    fails, as the surface's tiles do.
+    """
+    import rasterio
+    from rasterio.transform import from_bounds
+    from rasterio.warp import Resampling, reproject
+    folder = unit_folder(unit)
+    source = os.path.join(folder, "gaps.tif")
+    if not os.path.isfile(source):
+        shutil.rmtree(os.path.join(folder, "gaps"), ignore_errors=True)
+        return
+    try:
+        with rasterio.open(source) as src:
+            floor, height = src.read(1).astype("float64"), src.read(2).astype("float64")
+            transform, crs = src.transform, src.crs
+        d = GAP_ZOOM - UNIT_ZOOM
+        for ty in range(unit[1] << d, (unit[1] + 1) << d):
+            for tx in range(unit[0] << d, (unit[0] + 1) << d):
+                t = from_bounds(*tile_bounds(GAP_ZOOM, tx, ty), 256, 256)
+                bands = []
+                for band in (floor, height):
+                    out = np.full((256, 256), np.nan)
+                    reproject(band, out, src_transform=transform, src_crs=crs, src_nodata=-9999, dst_transform=t,
+                              dst_crs=crs, dst_nodata=np.nan, resampling=Resampling.nearest)
+                    bands.append(out)
+                _write_tile(folder, GAP_ZOOM, tx, ty, _png(gap_tile(*bands)), "gaps")
+    except OSError as e:
+        if e.errno == errno.ENOSPC:
+            raise
+        logger.exception("DJI Mission Planner lidar: the gap tiles of unit %s could not be made", unit)
+        _no_gaps(unit, "the gap tiles could not be made (%s)" % (e.strerror or type(e).__name__))
+    except Exception as e:  # rasterio raises several kinds for a broken file: the unit keeps its surface
+        logger.exception("DJI Mission Planner lidar: the gap tiles of unit %s could not be made", unit)
+        _no_gaps(unit, "the gap tiles could not be made (%s)" % type(e).__name__)
+
+
+def _write_tile(folder, z, x, y, content, kind="tiles"):
+    path = os.path.join(folder, kind, str(z), str(x), "%d.png" % y)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-")
     try:
@@ -664,6 +858,18 @@ def tile_path(z, x, y):
     if not st or st["state"] != "done":
         return None
     path = os.path.join(unit_folder(unit), "tiles", str(z), str(x), "%d.png" % y)
+    return path if os.path.isfile(path) else None
+
+
+def gap_tile_path(z, x, y):
+    """The file of a built gap tile (zoom GAP_ZOOM only), or None"""
+    if z != GAP_ZOOM or not (0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        return None
+    unit = tile_unit(z, x, y)
+    st = read_state(unit)
+    if not st or st["state"] != "done":
+        return None
+    path = os.path.join(unit_folder(unit), "gaps", str(z), str(x), "%d.png" % y)
     return path if os.path.isfile(path) else None
 
 

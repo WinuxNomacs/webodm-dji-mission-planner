@@ -119,6 +119,12 @@ describe("the geometry drawn", () => {
         expect(vertices.map(v => [v[0], v[6], v[7]])).toEqual([[0, -1, 0], [0, 1, 0], [1, -1, 1], [0, 1, 0], [1, 1, 1], [1, -1, 1]]);
     });
 
+    it("colours a segment under trees purple, and draws it through the surface too", () => {
+        const g = R.buildGeometry({...resolved, kinds: [[R.UNDER, R.CLEAR]]}, toWorld, false);
+        expect(Array.from(g.lines.slice(8, 12))).toEqual(f32([0.557, 0.141, 0.667, 1]));
+        expect(g.insideCount).toBe(6);
+    });
+
     it("colours each segment by its kind, and has the segments inside the surface again, to draw through it", () => {
         const g = R.buildGeometry({...resolved, kinds: [[R.NEAR, R.INSIDE]]}, toWorld, false);
         expect(Array.from(g.lines.slice(8, 12))).toEqual(yellow);
@@ -150,7 +156,7 @@ describe("the collisions with the surface", () => {
     const surface = ground => lng => ground((lng - LNG) * M_PER_DEG);
     // The stretches of each kind as [from, to] meters east, joined
     function stretches(hit, i = 0) {
-        const out = {[R.CLEAR]: [], [R.NEAR]: [], [R.INSIDE]: []};
+        const out = {[R.CLEAR]: [], [R.NEAR]: [], [R.INSIDE]: [], [R.UNDER]: []};
         hit.kinds[i].forEach((k, j) => {
             const a = (hit.paths[i][j][0] - LNG) * M_PER_DEG, b = (hit.paths[i][j + 1][0] - LNG) * M_PER_DEG, list = out[k];
             if (list.length && Math.abs(list[list.length - 1][1] - a) < 1e-6) list[list.length - 1][1] = b;
@@ -254,16 +260,46 @@ describe("the collisions with the surface", () => {
         expect(R.collide([p], flat(60), undefined, {margin: 2, maxes: band([p], () => null)}).count).toBe(0);
     });
 
+    it("with a margin, is purple and counted apart where a piece near the surface passes under trees instead, with no yellow round it", () => {
+        const p = path(100);
+        const maxes = band([p], m => (m >= 40 && m < 60 ? 120 : 60));            // a canopy from 40 to 60 m east
+        const under = band([p], m => m >= 40 && m < 50);                         // open under its first half
+        const hit = R.collide([p], flat(60), undefined, {margin: 2, maxes, under});
+        expect(hit.count).toBe(1);
+        expect(hit.under).toBe(1);
+        const s = stretches(hit);
+        expect(s[R.UNDER]).toEqual([[40, 50]]);
+        expect(s[R.INSIDE]).toEqual([[50, 60]]);
+        expect(s[R.NEAR]).toEqual([[60, 70]]);                                   // the yellow round the red only
+        const all = R.collide([p], flat(60), undefined, {margin: 2, maxes, under: band([p], () => true)});
+        expect([all.count, all.under]).toEqual([0, 1]);
+        expect(stretches(all)[R.NEAR]).toEqual([]);
+    });
+
+    it("never takes a piece clear of the surface for one under trees", () => {
+        const p = path(100);
+        const hit = R.collide([p], flat(60), undefined, {margin: 2, maxes: band([p], () => 60), under: band([p], () => true)});
+        expect([hit.count, hit.under]).toEqual([0, 0]);
+        expect(new Set(hit.kinds[0])).toEqual(new Set([R.CLEAR]));
+    });
+
+    it("says where the route passes under trees, in purple, after the rest", () => {
+        expect(R.collisionText(0, 2, "metric", 2)).toEqual({text: "The route stays at least 2 m above the surface, but passes under trees in 2 places: purple on the map.", hit: false, under: true});
+        expect(R.collisionText(1, 2, "metric", 1)).toEqual({text: "The route comes within 2 m of the surface in 1 place: red on the map. It passes under trees in 1 place: purple on the map.", hit: true, under: true});
+        expect(R.collisionText(0, 0, "metric", 1).text).toBe("The route stays above the surface, but passes under trees in 1 place: purple on the map.");
+        expect(R.collisionText(2, 0, "metric", 0).text).toBe("The route goes into the surface in 2 places: red on the map.");
+    });
+
     it("says how many places the route comes within its margin of the surface, in the chosen units", () => {
-        expect(R.collisionText(0, 2, "metric")).toEqual({text: "The route stays at least 2 m above the surface.", hit: false});
-        expect(R.collisionText(1, 2, "metric")).toEqual({text: "The route comes within 2 m of the surface in 1 place: red on the map.", hit: true});
+        expect(R.collisionText(0, 2, "metric")).toEqual({text: "The route stays at least 2 m above the surface.", hit: false, under: false});
+        expect(R.collisionText(1, 2, "metric")).toEqual({text: "The route comes within 2 m of the surface in 1 place: red on the map.", hit: true, under: false});
         expect(R.collisionText(3, 2.5, "imperial").text).toBe("The route comes within 8 ft of the surface in 3 places: red on the map.");
         expect(R.collisionText(1, 0, "metric").text).toBe("The route goes into the surface in 1 place: red on the map.");
     });
 
     it("says in the side panel how many places the route goes into the surface", () => {
-        expect(R.collisionText(0)).toEqual({text: "The route stays above the surface.", hit: false});
-        expect(R.collisionText(1)).toEqual({text: "The route goes into the surface in 1 place: red on the map.", hit: true});
+        expect(R.collisionText(0)).toEqual({text: "The route stays above the surface.", hit: false, under: false});
+        expect(R.collisionText(1)).toEqual({text: "The route goes into the surface in 1 place: red on the map.", hit: true, under: false});
         expect(R.collisionText(3).text).toBe("The route goes into the surface in 3 places: red on the map.");
     });
 });
@@ -292,6 +328,13 @@ describe("the stretches on the 2D map", () => {
         expect(fc.features.map(f => [f.properties.kind, f.geometry.coordinates.length])).toEqual([["near", 2], ["inside", 3], ["near", 2]]);
         expect(fc.features[1].geometry.coordinates).toEqual([path[2].slice(0, 2), path[3].slice(0, 2), path[4].slice(0, 2)]);
         expect(fc.features.map(f => f.properties.order)).toEqual([R.NEAR, R.INSIDE, R.NEAR]);
+    });
+
+    it("are purple lines where the route passes under trees, sorted over the red", () => {
+        const path = [0, 1, 2, 3].map(i => [LNG + i * 0.0001, LAT, 200]);
+        const fc = R.flatStretches({paths: [path], kinds: [[R.UNDER, R.INSIDE, R.NEAR]]});
+        expect(fc.features.map(f => f.properties.kind)).toEqual(["under", "inside", "near"]);
+        expect(fc.features[0].properties.order).toBeGreaterThan(fc.features[1].properties.order);
     });
 
     it("are two lines for two stretches of one colour with clear line between them", () => {
@@ -393,6 +436,33 @@ describe("the layer on the map", () => {
         expect(asked[0][1]).toBe(2);
         expect(asked[1][1]).toBe(0.5);
         expect(asked[0][0]).toBe(r3d.resolved().paths[0].length - 1);   // every piece of the path
+    });
+
+    it("asks which pieces near the surface pass under trees, and reports them apart", async () => {
+        const map = fakeMap(), reports = [], asked = [];
+        // 230 m over a surface of 216 m, but 229 m near the first piece: only it is near
+        const r3d = R.createRoute3d({maplibregl, map, id: "mp-route-3d", heightsAt: sampler({value: 216}).heightsAt,
+                                     bandMaxes: pieces => Promise.resolve(pieces.map((p, i) => (i === 0 ? 229 : 216))),
+                                     bandUnder: (items, radius, margin) => { asked.push({items, radius, margin}); return Promise.resolve(items.map(() => true)); },
+                                     margin: () => 2, onCollisions: (n, under) => reports.push([n, under])});
+        await r3d.setAir(through, null);
+        expect(asked.length).toBe(1);
+        expect(asked[0].items.length).toBe(1);
+        expect(asked[0].items[0].low).toBe(230);
+        expect(asked[0].items[0].high).toBe(230);
+        expect([asked[0].radius, asked[0].margin]).toEqual([2, 2]);
+        expect(reports).toEqual([[0, 1]]);
+        expect(map.sources["mp-route-3d-flat"].data.features.map(f => f.properties.kind)).toEqual(["under"]);
+    });
+
+    it("takes the pieces as red when the check under trees fails", async () => {
+        const map = fakeMap(), reports = [];
+        const r3d = R.createRoute3d({maplibregl, map, id: "mp-route-3d", heightsAt: sampler({value: 216}).heightsAt,
+                                     bandMaxes: pieces => Promise.resolve(pieces.map(() => 229)),
+                                     bandUnder: () => Promise.reject(new Error("offline")),
+                                     margin: () => 2, onCollisions: (n, under) => reports.push([n, under])});
+        await r3d.setAir(through, null);
+        expect(reports).toEqual([[1, 0]]);
     });
 
     it("draws the stretches on the 2D map's layer in 2D, and only the 3D layer in 3D", async () => {

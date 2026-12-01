@@ -260,15 +260,17 @@
     // The side panel's line about where the route goes into the surface (2D and 3D)
     // The route's collision margin (the form's, in meters): how close to the surface it may pass, above or beside
     function collisionMargin() { return Core.collisionMargin(readForm().collision_margin); }
-    var shownCount = null, checkedMargin = null;
-    function showCollisions(count) {
+    var shownCount = null, shownUnder = 0, checkedMargin = null;
+    function showCollisions(count, under) {
         shownCount = count;
+        shownUnder = under || 0;
         var el = document.getElementById("mp-collisions");
         if (!el) return;
-        var said = count === null || count === undefined ? null : window.MissionPlannerRoute3d.collisionText(count, collisionMargin(), unitsSystem);
+        var said = count === null || count === undefined ? null : window.MissionPlannerRoute3d.collisionText(count, collisionMargin(), unitsSystem, shownUnder);
         el.hidden = !said;
         el.textContent = said ? said.text : "";
         el.classList.toggle("mp-hit", !!(said && said.hit));
+        el.classList.toggle("mp-under", !!(said && said.under && !said.hit));
     }
     function showDraped() {
         var visible = !(state.view3d && state.air) ? "visible" : "none";
@@ -347,7 +349,9 @@
     var unitsSystem = "metric";
     var heightReader = window.MissionPlannerPointerHeight.createHeightReader({
         load: function (z, x, y) { return lidar.load({url: "mplidar://" + z + "/" + x + "/" + y}); },
-        isBuilt: function (x, y) { return (lidarOn && lidar.isBuilt(x, y)) || lidar.hasTask(x, y); }
+        isBuilt: function (x, y) { return (lidarOn && lidar.isBuilt(x, y)) || lidar.hasTask(x, y); },
+        loadGaps: function (z, x, y) { return lidar.loadGaps(z, x, y); },
+        hasGaps: function (x, y) { return lidarOn && lidar.hasGaps(x, y); }
     });
     relief = window.MissionPlannerRelief.createRelief({map: map, heightsAt: heightReader.heightsAt});
     var pointerTip = window.MissionPlannerPointerHeight.createPointerTooltip(document, map.getContainer(), {
@@ -916,7 +920,7 @@
         map.addLayer({id: "mp-start", type: "circle", source: "mp-start", paint: {"circle-radius": 7, "circle-color": "#fb8c00", "circle-stroke-color": "#fff", "circle-stroke-width": 2}});
         route3d = window.MissionPlannerRoute3d.createRoute3d({maplibregl: maplibregl, map: map, id: "mp-route-3d", before: "mp-takeoff",
                                                              heightsAt: heightReader.heightsAt, flatBefore: "mp-waypoints", discs: true,
-                                                             bandMaxes: heightReader.bandMaxes, margin: function () { checkedMargin = collisionMargin(); return checkedMargin; },
+                                                             bandMaxes: heightReader.bandMaxes, bandUnder: heightReader.bandUnder, margin: function () { checkedMargin = collisionMargin(); return checkedMargin; },
                                                              onCollisions: showCollisions});
         if (state.air) route3d.setAir(state.air, state.takeoff ? [state.takeoff[1], state.takeoff[0]] : null);
 
@@ -1013,7 +1017,7 @@
     function applyUnits(system) {
         unitsSystem = system;
         routeForm.setUnits(system);
-        showCollisions(shownCount);              // the margin in the chosen units
+        showCollisions(shownCount, shownUnder);  // the margin in the chosen units
         measure.relabel();
         [].forEach.call(root.querySelectorAll("[data-units]"), function (b) { b.classList.toggle("active", b.getAttribute("data-units") === system); });
     }
