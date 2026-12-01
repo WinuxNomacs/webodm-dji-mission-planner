@@ -1112,6 +1112,23 @@ class LidarTileView(APIView):
         return response
 
 
+class LidarGapTileView(APIView):
+    """GET lidar/gaps/<z>/<x>/<y>.png: a tile of the open space under trees (lidar.gap_tile), 404 where none is built"""
+    permission_classes = (permissions.IsAuthenticated,)
+
+    def get(self, request, z, x, y):
+        path = lidar.gap_tile_path(int(z), int(x), int(y))
+        if path is None:
+            raise Http404("No gap tile here")
+        try:
+            with open(path, "rb") as f:
+                response = HttpResponse(f.read(), content_type="image/png")
+        except FileNotFoundError:
+            raise Http404("No gap tile here")      # removed by the lidar folder's cap since it was found
+        response["Cache-Control"] = "private, max-age=3600"
+        return response
+
+
 def viewable_tasks(user):
     """The tasks of the projects the user can view (not being deleted)"""
     projects = get_objects_for_user(user, "view_project", Project, accept_global_perms=False)
