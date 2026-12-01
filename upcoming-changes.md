@@ -58,6 +58,8 @@ the geoid grid, readable download errors, double downloads, and the remembered m
   `createGimbalView`: a second MapLibre map, the SVG overlay, the wheel, the footprint), wired in `waypoint_planner.js`
   ("the Gimbal view" block: `gimbalTarget`, `setGimbalPitch`), its buttons in `templates/waypoint_planner.html`, styles
   in `planner.css`; tests `__tests__/gimbal_view.test.js`, live check `.claude/skills/live-check/gimbal_view_check.js`.
+  Fixed 2026-12-01 (`fix-gimbal-view`): the wheel changes the setting the pitch comes from, and the pane's map is
+  drawn at 4x for finer ground (Phase 29's "Fixed after the user's first try").
 - **Phase 28: open space under trees in the collision check** (2026-11-30, `phase-28-under-trees`): the same PDAL read
   writes four more rasters (`lidar.dsm_pipeline` with layers), `lidar.open_space` keeps the gaps, `gaps.tif` and the
   zoom-18 RGBA gap tiles (`lidar.gap_tile`, `make_gap_tiles`, served at `lidar/gaps`, `api.LidarGapTileView`),
@@ -1419,7 +1421,7 @@ route, scrolls, reads the field and the saved route, and screenshots the pane at
 **Decided** (the user, 2026-11-30):
 1. The pane shows the selected point (the first point when none is selected), at the pitch held there. The wheel
    changes that point's own pitch (`mp-point-pitch`); for the first point without a pitch of its own, the route's
-   Gimbal pitch. A button beside each of the two pitch fields opens it.
+   Gimbal pitch. (Replaced 2026-12-01: the setting the pitch comes from; see "Fixed after the user's first try".) A button beside each of the two pitch fields opens it.
 2. Floating over the map: a square in a corner (about 320 px), movable, closed by its button or an X.
 3. The wide camera's field of view; with IR selected (on a drone that has it), the thermal camera's narrower frame
    outlined inside.
@@ -1444,6 +1446,22 @@ route, scrolls, reads the field and the saved route, and screenshots the pane at
   it) instead of a straight scale down one side: it shows the angle's direction as well as its value.
 - Checks: Jest 534 (28 new), ESLint, the plugin page tests (115); the live check, lidar off at the oblique sample's
   place and lidar on at TestAreaRoute's (no unit built), every check passed; its routes deleted.
+
+**Fixed after the user's first try** (2026-12-01, `fix-gimbal-view`), two reports:
+- "Changes to the angle aren't saved to the Gimbal Pitch setting": on point 5, the wheel wrote point 5's own pitch
+  (decision 1), in the point panel at the top of the side panel, while the route's field further down stayed -45.
+  Decided (the user, 2026-12-01), replacing decision 1's rule: the wheel changes the setting the shown pitch comes
+  from: the route's Gimbal pitch while no point up to the shown one sets its own, else the own pitch of the last point
+  that does (`pitchAt`'s `from`). A line under the view names it ("From the route's Gimbal pitch: scrolling changes
+  it"), and the field flashes when it is on the page (the route's, or the point panel's when that point is selected).
+  A pitch for one point alone is typed in its panel; the wheel then changes it.
+- "Entirely flat 2D without the elevation": the pane's map was at zoom 15 (the editor's about 18). MapLibre picks
+  tiles by CSS pixels, and with the camera's wide angle (about 82 degrees across) a 320 px map takes tiles two zooms
+  coarser: the orthophoto blurred and the lidar's roofs and trees smoothed flat. The map is now laid out at 4x (1280
+  px) and shrunk with a CSS transform, at a quarter of the screen's pixel ratio: tiles as fine as the editor's, no
+  more pixels drawn. Measured on route 54 and TestAreaRoute's place (headless): 1x zoom 15 at -45, 2x 16, 4x 17; at
+  -5, 12, 13, 14. `setSourceTileLodParams` (6, 8) changed nothing seen at 4x; a hillshade in the pane, nothing either.
+  Loading at -5 took 24 s at 4x against 14 s at 1x on SwiftShader (software WebGL), not measured on a GPU.
 
 ## Phase 28: open space under trees in the collision check (requested and planned 2026-11-30)
 

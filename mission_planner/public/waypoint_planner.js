@@ -886,17 +886,29 @@
                 pitch: GimbalView.pitchAt(state.points, i, isFinite(routePitch) ? routePitch : null)};
     }
 
-    // The wheel set a pitch: the route's (the first point without its own) or the point's, as if typed
-    function setGimbalPitch(pitch, target) {
+    // A field the wheel changed lights up for a moment, so one sees where the view's pitch is kept
+    function flash(input) {
+        if (!input) return;
+        input.classList.remove("mp-flash");
+        void input.offsetWidth;                 // the animation starts again on every notch
+        input.classList.add("mp-flash");
+    }
+
+    // The wheel set a pitch, as if typed in the setting the view's pitch comes from (gimbal_view.pitchAt): the route's
+    // Gimbal pitch, or the own pitch of the point `from` (the shown one, or the last before it that sets one)
+    function setGimbalPitch(pitch, target, from) {
         if (target === "route") {
             form.write({gimbal_pitch: String(pitch)});
+            flash(root.querySelector("#mp-gimbal-pitch"));
             onFormChange();
             return;
         }
-        var i = gimbalIndex();
-        if (i === null) return;
-        state.points = Core.updatePoint(state.points, i, {pitch: pitch});
-        if (state.selected === i) form.writePoint(state.points[i]);
+        if (!state.points[from]) return;
+        state.points = Core.updatePoint(state.points, from, {pitch: pitch});
+        if (state.selected === from) {
+            form.writePoint(state.points[from]);
+            flash(root.querySelector("#mp-point-pitch"));
+        }
         pointsEdited();
         setDirty(true);
         schedulePlan();

@@ -76,22 +76,34 @@ describe("the heading at a point", () => {
 
 describe("the pitch at a point", () => {
     it("is the route's at the first point, which the wheel changes there", () => {
-        expect(G.pitchAt(POINTS, 0, -45)).toEqual({pitch: -45, target: "route"});
+        expect(G.pitchAt(POINTS, 0, -45)).toEqual({pitch: -45, target: "route", from: null});
+    });
+
+    it("is the route's at a later point while no point up to it sets its own, and the wheel changes the route's", () => {
+        expect(G.pitchAt(POINTS, 2, -45)).toEqual({pitch: -45, target: "route", from: null});
     });
 
     it("is the first point's own over the route's, which the wheel then changes", () => {
         const points = [pt(41, -79, {pitch: -60}), pt(41.001, -79)];
-        expect(G.pitchAt(points, 0, -45)).toEqual({pitch: -60, target: "point"});
+        expect(G.pitchAt(points, 0, -45)).toEqual({pitch: -60, target: "point", from: 0});
     });
 
-    it("is held from the last point that set one, and the wheel sets the point's own", () => {
+    it("is held from the last point that set one, and the wheel changes that point's", () => {
         const points = [pt(41, -79), pt(41.001, -79, {pitch: -30}), pt(41.002, -79)];
-        expect(G.pitchAt(points, 2, -45)).toEqual({pitch: -30, target: "point"});
-        expect(G.pitchAt(points, 1, -45)).toEqual({pitch: -30, target: "point"});
+        expect(G.pitchAt(points, 2, -45)).toEqual({pitch: -30, target: "point", from: 1});
+        expect(G.pitchAt(points, 1, -45)).toEqual({pitch: -30, target: "point", from: 1});
     });
 
-    it("is not set when neither the route nor a point before sets one", () => {
-        expect(G.pitchAt(POINTS, 1, null)).toEqual({pitch: null, target: "point"});
+    it("is not set when neither the route nor a point before sets one, and the wheel sets the route's", () => {
+        expect(G.pitchAt(POINTS, 1, null)).toEqual({pitch: null, target: "route", from: null});
+    });
+});
+
+describe("the line naming the setting the pitch comes from", () => {
+    it("names the route's Gimbal pitch or the point's own", () => {
+        expect(G.sourceText({pitch: -45, target: "route", from: null})).toBe("From the route's Gimbal pitch: scrolling changes it");
+        expect(G.sourceText({pitch: -30, target: "point", from: 2})).toBe("From point 3's own pitch: scrolling changes it");
+        expect(G.sourceText({pitch: null, target: "route", from: null})).toBe("Not set: scrolling sets the route's Gimbal pitch");
     });
 });
 
@@ -221,7 +233,7 @@ describe("the Gimbal view's pane", () => {
         pitches = [];
         toggles = [];
         version = 1;
-        target = {index: 1, lng: -79, lat: 41.001, asl: 260, heading: {heading: 90, set: true}, pitch: {pitch: -45, target: "point"}};
+        target = {index: 1, lng: -79, lat: 41.001, asl: 260, heading: {heading: 90, set: true}, pitch: {pitch: -45, target: "point", from: 0}};
     });
 
     function create() {
@@ -231,7 +243,7 @@ describe("the Gimbal view's pane", () => {
             cameras: () => G.viewCameras(M4T, true, false),
             target: () => target,
             groundAt: () => Promise.resolve(210),
-            onPitch: (p, t) => pitches.push([p, t]),
+            onPitch: (p, t, from) => pitches.push([p, t, from]),
             onToggle: open => toggles.push(open)
         });
     }
@@ -248,7 +260,18 @@ describe("the Gimbal view's pane", () => {
         expect(pane.terrain).toEqual({source: "mp-dem", exaggeration: 1});
         expect(pane.layers["mp-basemap"]).toBeTruthy();
         expect(container.querySelector(".mp-gimbal-text").textContent).toBe("Point 2: gimbal -45°, facing 90° E");
+        expect(container.querySelector(".mp-gimbal-source").textContent).toBe("From point 1's own pitch: scrolling changes it");
         expect(toggles).toEqual([true]);
+    });
+
+    it("draws its map four times larger and shrinks it, for tiles as fine as the editor's, at the pixels of its size", () => {
+        const view = create();
+        view.open();
+        const pane = ML.maps[0], div = container.querySelector(".mp-gimbal-map");
+        expect(div.style.width).toBe("1280px");
+        expect(div.style.height).toBe("1280px");
+        expect(div.style.transform).toBe("scale(0.25)");
+        expect(pane.options.pixelRatio).toBe(0.25);
     });
 
     it("outlines the camera's footprint on the editor's map while open, and takes it away on closing", async () => {
@@ -272,7 +295,7 @@ describe("the Gimbal view's pane", () => {
         let reached = false;
         container.addEventListener("wheel", () => { reached = true; });
         body.dispatchEvent(wheel);
-        expect(pitches).toEqual([[-44, "point"]]);
+        expect(pitches).toEqual([[-44, "point", 0]]);
         expect(wheel.defaultPrevented).toBe(true);
         expect(reached).toBe(false);
     });
