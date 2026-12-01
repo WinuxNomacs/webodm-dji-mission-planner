@@ -189,16 +189,16 @@ async function footprintShown(page) {
     await drag(page, -80, -40);
     const t4 = await paneText(page);
     log('  pane after a drag along the route:', t4);
-    check(/^Point 4: gimbal -54\.\d°|^Point 4: gimbal -5[345]°/.test(t4) && /facing 180° S/.test(t4), 'along the route (point 4 reached flying south), dragged up 40 px the camera tilts down about 9°, and does not turn');
+    check(/^Point 4: gimbal -3[567]°/.test(t4) && /facing 180° S/.test(t4), 'along the route (point 4 reached flying south), dragged up 40 px the camera tilts up about 9°, and does not turn');
     check(await page.inputValue('#mp-point-heading') === '', 'and point 4 gets no heading');
     await page.click('[data-seg="heading_mode"][data-value="manually"]');
     await page.waitForTimeout(1000);
     check(/^Heading not set: dragging sideways sets point 4's/.test(await turn()), 'set per point, the pane says a sideways drag sets point 4\'s heading');
     await drag(page, -80, 0);
     const h4 = parseFloat(await page.inputValue('#mp-point-heading'));
-    const want = 180 + 80 * deg - 360;   // from facing south, about 18° right: 198°, written from -180 to 180
+    const want = 180 - 80 * deg;   // from facing south, about 18° left: 162°
     log('  point 4 heading after dragging 80 px left:', h4, 'expected about', want.toFixed(1));
-    check(Math.abs(h4 - want) < 1.5, 'dragged 80 px left, the aircraft turns right about 18° from south (point 4\'s Heading field, -180 to 180)');
+    check(Math.abs(h4 - want) < 1.5, 'dragged 80 px left, the aircraft turns left about 18° from south (point 4\'s Heading field)');
     check(await page.$eval('#mp-point-heading', e => e.classList.contains('mp-flash')), 'and the field flashes');
     check(/^Heading from point 4's own/.test(await turn()), 'and the pane says the heading is point 4\'s own');
     await paneShot(page, 'dragged');
@@ -207,7 +207,7 @@ async function footprintShown(page) {
     await page.waitForTimeout(2000);
     const saved = (await api(page, 'GET', 'routes/' + wp.data.id)).data.settings;
     log('  saved pitches:', saved.gimbal_pitch, JSON.stringify(saved.points.map(p => p.pitch)));
-    check(saved.gimbal_pitch === '-60' && saved.points[2].pitch < -50 && saved.points[1].pitch == null && saved.points[3].pitch == null, 'saved: route -60, point 3 dragged below -50, points 2 and 4 without their own pitch');
+    check(saved.gimbal_pitch === '-60' && saved.points[2].pitch > -40 && saved.points[1].pitch == null && saved.points[3].pitch == null, 'saved: route -60, point 3 dragged above -40, points 2 and 4 without their own pitch');
     check(saved.heading_mode === 'manually' && Math.abs(saved.points[3].heading - h4) < 0.05 && saved.points[2].heading == null, 'saved: set per point, point 4\'s dragged heading, point 3 without one');
 
     await page.click('.mp-gimbal-close');

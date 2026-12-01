@@ -194,8 +194,8 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
   per point: the point's own or the last one set; toward a POI: at it), over the same ground and layers as the 3D view.
   Crosshairs mark the middle, a white frame the wide camera's photo (a dashed orange one the thermal camera's when IR
   is chosen), a dashed line the horizon where it is in view, and a dial bottom left the pitch; the route's line and
-  its other points show where they are in view. Pressing and dragging in the view aims it, grabbing the scene (drag up
-  and the camera tilts down, drag left and it turns right), to a tenth of a degree, as FlightHub 2's viewer does: up and
+  its other points show where they are in view. Pressing and dragging in the view aims it, the camera following the
+  pointer (drag up and it tilts up, drag right and it turns right), to a tenth of a degree, as FlightHub 2's viewer: up and
   down the gimbal's pitch, sideways the aircraft's Heading (only with Heading set to "Set per point": the point's own,
   else that of the last point before it that sets one; along the route or toward a POI the view says how to turn).
   Scrolling tilts the gimbal a degree a notch (5 with Shift), from -90 to 35. The pitch goes, as if typed, into the

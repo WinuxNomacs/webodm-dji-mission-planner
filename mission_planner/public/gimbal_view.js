@@ -90,13 +90,13 @@
     function signedDegrees(d) { d = ((d % 360) + 360) % 360; return d > 180 ? d - 360 : d; }
 
     // The aim after a drag of dx, dy pixels from where it was pressed ({pitch, heading}), the view `size` pixels across
-    // `fov` degrees: grabbing the scene, so dragged up the camera tilts down and dragged left it turns right. A tenth of
-    // a degree; the pitch in the gimbal's range (one not set yet starts straight down), the heading from -180 to 180
+    // `fov` degrees: the camera follows the pointer (as FlightHub 2's viewer): dragged up it tilts up, right it turns
+    // right. A tenth of a degree; the pitch in the gimbal's range (one not set yet starts straight down), the heading from -180 to 180
     // (null stays null: the heading is not turned).
     function dragAim(start, dx, dy, fov, size) {
         var deg = fov / size, pitch = isNumber(start.pitch) ? start.pitch : MIN_PITCH;
-        return {pitch: clampPitch(tenth(pitch + dy * deg)),
-                heading: isNumber(start.heading) ? tenth(signedDegrees(start.heading - dx * deg)) : null};
+        return {pitch: clampPitch(tenth(pitch - dy * deg)),
+                heading: isNumber(start.heading) ? tenth(signedDegrees(start.heading + dx * deg)) : null};
     }
 
     // The gimbal's pitch at point i and the setting it comes from, which the wheel changes: the last point at or before
