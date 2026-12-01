@@ -1386,6 +1386,57 @@ for the fallback. The UK: England now; Scotland, Wales and Northern Ireland unde
 (follows Phase 5): Canada's DSM, not its DTM, as for the US; the bare-earth model would have routes fly closer to
 trees than set.
 
+## Phase 32: Pano at a waypoint (requested 2026-12-01, planned the same day)
+
+**Why** (the user, 2026-12-01, from Phase 31's findings): FlightHub 2 and Pilot 2 take a 360 panorama at a waypoint;
+the planner cannot write one and refuses a mission that has one.
+
+**Checked first** (2026-12-01):
+- Pilot 2's `TestWaypointRoute.kmz` (M4T, drone 99, payload 89) has `panoShot` at points 1 and 3, in the point's
+  `reachPoint` group after the aim (`rotateYaw`, `gimbalRotate`, `zoom`): point 1 then `orientedShoot`, `focus`,
+  `takePhoto`, `gimbalRotate`; point 3 then `rotateYaw`, `gimbalRotate`, `zoom` again. Its parameters:
+  `payloadPositionIndex` 0, `useGlobalPayloadLensIndex` 0, `payloadLensIndex` `wide`, `actionUUID` (a UUID),
+  `panoShotSubMode` `panoShot_360`. Every point there is "stop and turn".
+- DJI's WPML reference (its own repo, read 2026-12-01): `panoShotSubMode` has one value, `panoShot_360`; the action
+  is listed for the M30/M30T and M3D/M3TD (the page predates the M4).
+- The planner writes a point's actions in one `reachPoint` group (`waypoints.point_actions`): `rotateYaw`,
+  `gimbalRotate`, `hover`, `takePhoto`. The import (`kmz_import.read_point_actions`) refuses `panoShot`
+  (`test_mission_kmz_import`: TestWaypointRoute.kmz refused for "panoShot").
+- No mission in hand writes a turn mode for one point only (every point `useGlobalTurnParam` 1).
+
+**Decided** (the user, 2026-12-01):
+1. Every Pilot 2 drone offers the pano, unconfirmed beyond the M4T (seen) and the M30/M3D (documented); the DJI Fly
+   drones do not.
+2. A pano needs the aircraft to stop: under "Fly through" or "Smooth curve" the editor says the pano needs "Stop and
+   turn", and the route cannot be downloaded until it is chosen or the pano removed (the ends stop anyway: a pano at
+   the first or last point is fine in any turn mode).
+
+**Design:**
+- A point setting `pano` (true/false), beside "Take a photo" in the point panel: "360 pano" (Pilot 2 drones only).
+  The point's marker shows it (a small mark, as a photo point is marked); the summary counts panos.
+- Export: in the point's group, after the aim and the hover, `panoShot` with Pilot 2's parameters and a new UUID
+  each time; a photo at the same point comes after it, with the aim (`rotateYaw` when the point has a heading,
+  `gimbalRotate` with the held pitch) written again before it, since the pano leaves the gimbal turned (as Pilot 2
+  re-aims after point 3's pano). Both the template and the waylines.
+- Checks (server, `waypoints.settings`): a pano on a DJI Fly drone is refused; under "pass" or "curve" a pano at a
+  point other than the ends is refused with the reason ("A pano needs the aircraft to stop: choose Stop and turn at
+  the points"); the editor shows the same before Download (the route can still be saved).
+- Import: `panoShot` with `panoShot_360` becomes the point's `pano`; another sub mode is refused. The re-aim Pilot 2
+  writes after a pano is read as the point's aim (the same values). `TestWaypointRoute.kmz` is then refused for
+  `orientedShoot` (Phase 34).
+- The flight time estimate adds PANO_TIME a pano: its value measured, not guessed (Pilot 2's or FlightHub 2's
+  estimate for a mission with and without one; the user's). Until then the estimate says it leaves panos out.
+- KML and DJI Fly exports: checked at build for what they do with a point's photo; a pano follows the same rule
+  (KML: dropped; DJI Fly: refused, decision 1).
+
+**Tests**: Python: the export's group with and without a photo and a heading (golden file), the checks (DJI Fly, turn
+modes, ends), the import of a pano point and the refusal of another sub mode, TestWaypointRoute.kmz now refused for
+orientedShoot; Jest: the point form's tick, hidden for DJI Fly, the Download block and its message; the live check:
+tick a point, read the KMZ's group, switch the turn mode and see Download blocked.
+
+**Asked of the user**: Pilot 2's or FlightHub 2's flight time for one mission with and without a pano at a point (for
+PANO_TIME).
+
 ## Phase 31: review the waypoint actions against FlightHub 2's (requested 2026-12-01)
 
 **Why** (the user, 2026-12-01, with a screenshot of FlightHub 2's waypoint action menu): see which of FlightHub's
