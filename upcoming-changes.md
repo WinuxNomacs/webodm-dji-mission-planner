@@ -1390,6 +1390,56 @@ for the fallback. The UK: England now; Scotland, Wales and Northern Ireland unde
 (follows Phase 5): Canada's DSM, not its DTM, as for the US; the bare-earth model would have routes fly closer to
 trees than set.
 
+## Phase 33: video start and stop at any waypoint (requested 2026-12-01, planned the same day)
+
+**Why** (the user, 2026-12-01, from Phase 31's findings): FlightHub 2 and Pilot 2 start and stop recording at any
+waypoint; the planner records only from the first point to the last and refuses a mission that does otherwise.
+
+**Checked first** (2026-12-01):
+- Pilot 2's `m4t-test-waypoint.kmz` (M4T, 17 points): `startRecord` twice at point 1 (in the point's `reachPoint`
+  group after the aim: `rotateYaw`, `gimbalRotate`, `zoom`) and again at point 2, with no stop between, and
+  `stopRecord` at point 17 after its aim: Pilot 2 tolerates a start while recording; in effect the mission records
+  from the first point to the last. Its start: `payloadPositionIndex` 0, `useGlobalPayloadLensIndex` 1 (the waylines
+  add `payloadLensIndex` `visable,ir`; one start has 0 and its own lens list); its stop: `payloadPositionIndex` 0.
+  Refused today ("The video starts at point 2").
+- Pilot 2's `m4t-test-poi-waypoint.kmz` records video with 2 s timed photos at once: photos during a video are
+  allowed. No sample stops mid-route and starts again; DJI's WPML reference allows both actions at any point.
+- The planner: a route setting `video` ("Record video from the first point to the last", side panel, Over the route),
+  written as a start group at point 1 and a stop group at the last point (`waypoints.route_actions`); the import
+  (`read_point_actions`) refuses a start other than at point 1 or a stop other than at the last.
+
+**Decided** (the user, 2026-12-01):
+1. The checkbox stays as the shortcut for the whole route. Unticked, the point panel offers Video: Start / Stop per
+   point; ticking it clears the points' video marks.
+2. A start with no later stop records to the end: the KMZ adds the stop at the last point.
+3. Shown: the recorded legs drawn on the map (2D, and in 3D as the 2D layers are), and a mark on the Start and Stop
+   points' markers.
+
+**Design:**
+- A point setting `video`: none, `"start"` or `"stop"`, in the point panel ("Video: none / Start / Stop", hidden while
+  the route's checkbox is ticked and for DJI Fly drones).
+- Checks (server, `waypoints.settings`, and the editor before Download): Start and Stop alternate: a Start while
+  recording, or a Stop with nothing recording, is refused with the point ("Point 5 stops a video that is not
+  recording"); the route's checkbox with points' marks is refused (the editor clears them). DJI Fly: refused
+  (`djifly.check`, as the route-wide video is).
+- Export: in the point's group after the aim (Pilot 2's place), before the hover, the pano and the photo:
+  `startRecord` (Pilot 2's parameters, the route's lenses) or `stopRecord`; a recording still open at the last point
+  gets its `stopRecord` there (decision 2). The route-wide video is written as today. A pano at a point while
+  recording gets a mission warning (whether the aircraft pauses the video for it is not known).
+- Import: starts and stops at any point. A start while recording is dropped (as `m4t-test-poi-waypoint.kmz`'s and
+  `m4t-test-waypoint.kmz`'s repeats), a stop with nothing recording too; a recording from the first point to the last
+  becomes the route's checkbox (so today's routes and the POI sample read back the same), anything else the points'
+  marks. `m4t-test-waypoint.kmz` then imports.
+- The editor: `Core.videoSegments(points, routeVideo)` gives the recorded legs and the first error; the legs are a
+  line layer over the route's (red, dashed) in 2D (draped in 3D); markers get a small red mark (Start: a dot, Stop: a
+  square); the error shows in the side panel's errors and keeps Download off, as a pano under Fly through does.
+
+**Tests**: Python: the checks (alternation, the checkbox with marks, DJI Fly), the export's groups (start after the
+aim, the stop added at the last point, the warning), the import of `m4t-test-waypoint.kmz` (as the route's video),
+of a mid-route start and stop, and the round trip; Jest: `videoSegments` and its errors, the point form's field
+(hidden with the checkbox), clearing on ticking; the live check: Start and Stop on points, the legs and marks, the
+KMZ's groups, the error blocking Download.
+
 ## Phase 32: Pano at a waypoint (requested 2026-12-01, planned the same day)
 
 **Why** (the user, 2026-12-01, from Phase 31's findings): FlightHub 2 and Pilot 2 take a 360 panorama at a waypoint;
