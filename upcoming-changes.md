@@ -8,7 +8,9 @@ to its title.
 
 **Up next**
 
-Empty: ask the user what comes next.
+1. **Phase 29: the Gimbal view** (planned 2026-11-30): in the waypoint editor, a square pane
+   showing what the camera sees from a point at its gimbal pitch, with crosshairs and a pitch scale; the scroll wheel
+   in it changes the pitch. The design is in the "Phase 29" section.
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
 commits, then make it public.
@@ -1365,6 +1367,62 @@ AWS's terrain), the cap, the states, the collisions, the Pointer, `datum_check` 
 for the fallback. The UK: England now; Scotland, Wales and Northern Ireland under Later, to be vetted. Not a question
 (follows Phase 5): Canada's DSM, not its DTM, as for the US; the bare-earth model would have routes fly closer to
 trees than set.
+
+## Phase 29: the Gimbal view (requested and planned 2026-11-30)
+
+**Why** (the user, 2026-11-30): setting a waypoint's gimbal pitch is a number typed blind. A button beside Gimbal pitch
+opens a square pane that shows the view from the waypoint, at the gimbal's pitch and the aircraft's heading, so one sees
+what the camera is pointed at while setting the angle; crosshairs and a line marker show the angle and which way it
+points; the scroll wheel in the pane tilts the gimbal up and down.
+
+**Checked first** (2026-11-30):
+- The waypoint editor (`templates/waypoint_planner.html`) has two pitch fields: the route's "Gimbal pitch (deg, empty:
+  unchanged)" in the side panel's "At the points" section (`gimbal_pitch`, the pitch from the first point on), and the
+  selected point's "Gimbal pitch (deg)" in its panel (`mp-point-pitch`, "unchanged" when empty). The aircraft holds the
+  last pitch set at or before a point (`missions/waypoints.py` `held_pitches`); the range is -90 to 35
+  (`MIN_PITCH, MAX_PITCH`).
+- The heading at a point depends on the side panel's Heading: "Along the route" (towards the next point), "Set per
+  point" (the point's own Heading, else the one held), "Toward POI" (towards the POI marker).
+- MapLibre 6.16.0 (`public/package.json`) has what the pane needs (its `maplibre-gl.d.ts`):
+  `calculateCameraOptionsFromCameraLngLatAltRotation(lngLat, altitude, bearing, pitch)` places the camera at a point and
+  height, `setVerticalFieldOfView` sets the lens's angle, and `maxPitch` goes to 180, with "values greater than 60
+  degrees are experimental and may result in rendering issues". Gimbal pitch maps to map pitch as 90 + pitch: -90
+  (straight down) is 0, the horizon 90, +35 is 125. Not yet tried: how well it draws past 60 (a gimbal above -30).
+- The cameras' sensor and focal length are in `drones.json`: the field of view follows from them.
+- The point's height above sea level is what the 3D view already uses for the route in the air (`route_3d.resolveAir`,
+  from the plan's `air`).
+
+**Design:**
+- A button beside the pitch field toggles the pane. The pane is a second MapLibre map, interaction off, with the same
+  ground and layers as the editor's 3D view (lidar surface or AWS terrain, basemap, a picked WebODM task's DSM and
+  orthophoto), its aspect the camera's (the pane square, the frame inside it marked as the photo's), camera at the
+  point's height above sea level, bearing the heading there, pitch 90 + the gimbal pitch.
+- An overlay (HTML/SVG over the map, not map layers): crosshairs at the centre, a scale from -90 to +35 on one side
+  with a marker at the pitch, the horizon line drawn where it falls in the frame, the pitch and heading as text.
+- Scroll wheel in the pane: 1 degree a notch (Shift 5), clamped to -90..35, written into the pitch field it follows,
+  so saving and the KMZ use it as if typed. Typing in the field moves the view.
+- No server change; the plan is not asked again for every notch (the pitch changes no path).
+
+**What it is not**: a rendering of the map, not a camera preview. Straight down and steep views look right; nearer the
+horizon, the lidar surface (one height per cell) draws trees as blobs and walls without faces.
+
+**Failure cases** (all client-side): no lidar and no AWS terrain tiles (the view on a flat ground at sea level, said in
+the pane); the point without a height above sea level yet (ASL without the takeoff height: the pane says so, as the 3D
+view's hints do); tiles that fail to load leave the pane's map blank where they are, never an error dialog.
+
+**Tests**: Jest for the pure parts (gimbal to map pitch, the field of view from a camera, the heading at a point in
+each mode, the held pitch at a point, the wheel's steps and clamping); a live check that opens the pane on a waypoint
+route, scrolls, reads the field and the saved route, and screenshots the pane at -90, -45 and 0.
+
+**Decided** (the user, 2026-11-30):
+1. The pane shows the selected point (the first point when none is selected), at the pitch held there. The wheel
+   changes that point's own pitch (`mp-point-pitch`); for the first point without a pitch of its own, the route's
+   Gimbal pitch. A button beside each of the two pitch fields opens it.
+2. Floating over the map: a square in a corner (about 320 px), movable, closed by its button or an X.
+3. The wide camera's field of view; with IR selected (on a drone that has it), the thermal camera's narrower frame
+   outlined inside.
+4. Besides the crosshairs and the pitch scale: the camera's footprint outlined on the main map while the pane is open,
+   the route's line and other points drawn in the pane, and the horizon line where it falls in the frame.
 
 ## Phase 28: open space under trees in the collision check (requested and planned 2026-11-30)
 
