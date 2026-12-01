@@ -507,7 +507,8 @@
     var PHOTO_INTERVAL_MODES = ["", "distance", "time"];
     var MIN_INTERVAL = 0.5, MAX_INTERVAL = 900;
     var MIN_HEIGHT = 2, MAX_HEIGHT = 1500, MIN_ASL = -1000, MAX_ASL = 10000;
-    var MIN_PITCH = -90, MAX_PITCH = 35, MAX_HOVER = 900;
+    // MAX_SHOTS: the most fixed-angle photos a point takes (missions/waypoints.MAX_SHOTS: the planner's own limit)
+    var MIN_PITCH = -90, MAX_PITCH = 35, MAX_HOVER = 900, MAX_SHOTS = 50;
 
     // The message for a height that is out of the height mode's range, or null
     function heightError(n, heightMode, label) {
@@ -578,12 +579,21 @@
         return {ok: Object.keys(errors).length === 0, errors: errors, values: values};
     }
 
-    // Checks the settings of one point ({height, heading, pitch, hover: text, photo, pano, video}); blank height,
-    // heading and pitch mean the route's (null), a blank hover none, a blank video none (else "start" or "stop").
-    // Headings are kept between -180 and 180 degrees.
+    // Checks the settings of one point ({height, heading, pitch, hover: text, photo, pano, video, shots: [{heading,
+    // pitch} as text]}); blank height, heading and pitch mean the route's (null), a blank hover none, a blank video
+    // none (else "start" or "stop"); a fixed-angle photo needs both its angles. Headings are kept between -180 and 180
+    // degrees.
     function parsePointForm(form, heightMode) {
         var errors = {}, values = {photo: toBool(form.photo), pano: toBool(form.pano),
-                                   video: form.video === "start" || form.video === "stop" ? form.video : null};
+                                   video: form.video === "start" || form.video === "stop" ? form.video : null, shots: []};
+        (form.shots || []).forEach(function (shot, k) {
+            if (errors.shots) return;
+            var heading = toNumber(shot.heading), pitch = toNumber(shot.pitch);
+            if (blank(shot.heading) || isNaN(heading)) errors.shots = "The heading of fixed-angle photo " + (k + 1) + " must be a number of degrees";
+            else if (blank(shot.pitch) || isNaN(pitch) || pitch < MIN_PITCH || pitch > MAX_PITCH) errors.shots = "The pitch of fixed-angle photo " + (k + 1) + " must be between " + MIN_PITCH + " and " + MAX_PITCH + " degrees";
+            else values.shots.push({heading: signedDegrees(heading), pitch: pitch});
+        });
+        if (!errors.shots && values.shots.length > MAX_SHOTS) errors.shots = "A point takes at most " + MAX_SHOTS + " fixed-angle photos";
         if (blank(form.height)) values.height = null;
         else {
             var height = toNumber(form.height), message = heightError(height, heightMode, "The height");
@@ -618,7 +628,7 @@
         return null;
     }
 
-    function newPoint(lat, lon) { return {lat: lat, lon: lon, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null, pano: false, video: null}; }
+    function newPoint(lat, lon) { return {lat: lat, lon: lon, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null, pano: false, video: null, shots: []}; }
 
     // The legs a video is recorded on ([[start index, stop index]]: the route-wide video from the first point to the
     // last; else between each point's Start and Stop, one never stopped running to the last point) and the first error
@@ -645,14 +655,22 @@
         return {segments: segments, error: error};
     }
 
-    // A 360 pano needs the aircraft to stay at its point: under a turn mode that does not stop (the ends always stop),
-    // the message that the route cannot be downloaded with one between them (missions/waypoints.check_stops), or null
-    function panoStopError(points, turnMode) {
+    // A 360 pano or a fixed-angle photo needs the aircraft to stay at its point: under a turn mode that does not stop
+    // (the ends always stop), the message that the route cannot be downloaded with one between them
+    // (missions/waypoints.check_stops), or null
+    function stopError(points, turnMode) {
         if (turnMode === "stop") return null;
-        var passing = [];
-        points.forEach(function (p, i) { if (p.pano && i > 0 && i < points.length - 1) passing.push(i + 1); });
+        var passing = [], panos = false, shots = false;
+        points.forEach(function (p, i) {
+            if (i === 0 || i === points.length - 1) return;
+            var hasShots = !!(p.shots && p.shots.length);
+            panos = panos || !!p.pano;
+            shots = shots || hasShots;
+            if (p.pano || hasShots) passing.push(i + 1);
+        });
         if (!passing.length) return null;
-        return "A pano needs the aircraft to stop: choose Stop and turn under At the points (point" + (passing.length > 1 ? "s " : " ") + passing.join(", ") + ")";
+        var what = panos && shots ? "A pano or a fixed-angle photo" : panos ? "A pano" : "A fixed-angle photo";
+        return what + " needs the aircraft to stop: choose Stop and turn under At the points (point" + (passing.length > 1 ? "s " : " ") + passing.join(", ") + ")";
     }
 
     // The editing of the points returns a new list, the old one untouched
@@ -720,7 +738,8 @@
             route_type: "waypoint", model: model, name: v.name, cameras: cameras,
             points: points.map(function (p) {
                 return {lat: p.lat, lon: p.lon, height: p.height === undefined ? null : p.height, heading: towardPoi || p.heading === undefined ? null : p.heading,
-                        pitch: p.pitch === undefined ? null : p.pitch, photo: !!p.photo, hover: p.hover || 0, ground: p.ground === undefined ? null : p.ground, pano: !!p.pano, video: p.video || null};
+                        pitch: p.pitch === undefined ? null : p.pitch, photo: !!p.photo, hover: p.hover || 0, ground: p.ground === undefined ? null : p.ground, pano: !!p.pano, video: p.video || null,
+                        shots: (p.shots || []).map(function (shot) { return {heading: shot.heading, pitch: shot.pitch}; })};
             }),
             height: v.height, height_mode: v.height_mode, speed: v.speed, gimbal_pitch: v.gimbal_pitch, heading_mode: v.heading_mode,
             turn_mode: v.turn_mode, takeoff_mode: v.takeoff_mode, finish_action: v.finish_action, exit_on_rc_lost: v.exit_on_rc_lost,
@@ -740,6 +759,7 @@
             {label: "Points", value: String(summary.points)},
             {label: "Photos", value: String(summary.photos)}
         ];
+        if (summary.shots) rows.push({label: "Fixed-angle photos", value: String(summary.shots)});
         if (summary.panos) rows.push({label: "360 panos", value: String(summary.panos)});
         return rows.concat([
             {label: "Speed", value: round(summary.speed, 1) + " m/s"},
@@ -1442,7 +1462,7 @@
                photonLanguage: photonLanguage, photonUrl: photonUrl, photonSuggestions: photonSuggestions, suggestPlaces: suggestPlaces, showSuggestion: showSuggestion,
                metersToFeet: metersToFeet, feetToMeters: feetToMeters, mpsToMph: mpsToMph, mphToMps: mphToMps,
                WAYPOINT_DEFAULTS: WAYPOINT_DEFAULTS, parseWaypointForm: parseWaypointForm, parsePointForm: parsePointForm, pointsError: pointsError,
-               newPoint: newPoint, panoStopError: panoStopError, videoSegments: videoSegments, addPoint: addPoint, insertAfter: insertAfter, deletePoint: deletePoint, movePoint: movePoint, updatePoint: updatePoint,
+               newPoint: newPoint, stopError: stopError, MAX_SHOTS: MAX_SHOTS, videoSegments: videoSegments, addPoint: addPoint, insertAfter: insertAfter, deletePoint: deletePoint, movePoint: movePoint, updatePoint: updatePoint,
                missingGrounds: missingGrounds, pointsBounds: pointsBounds, pointsCenter: pointsCenter, waypointRequestBody: waypointRequestBody, waypointSummaryRows: waypointSummaryRows,
                SHAPE_DEFAULTS: SHAPE_DEFAULTS, parseShapeForm: parseShapeForm, poiShapePoints: poiShapePoints, subjectRing: subjectRing, outlineCenter: outlineCenter,
                shiftOutline: shiftOutline, poiPitch: poiPitch, poiPhotoSpacing: poiPhotoSpacing,

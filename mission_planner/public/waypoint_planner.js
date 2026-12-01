@@ -19,13 +19,13 @@
         groundStatus: document.getElementById("mp-ground-status"), fetchGrounds: document.getElementById("mp-fetch-grounds")
     };
 
-    // points: [{lat, lon, height, heading, pitch, photo, hover, ground, pano, video}] (see Core.newPoint); selected: the index of the
-    // point in the panel, or null; poi: [lat, lon] the aircraft faces on a Toward POI route, or null. A POI route
+    // points: [{lat, lon, height, heading, pitch, photo, hover, ground, pano, video, shots}] (see Core.newPoint); selected: the index of the
+    // point in the panel, or null; shot: the fixed-angle photo of the Gimbal view's point it shows and aims, or null; poi: [lat, lon] the aircraft faces on a Toward POI route, or null. A POI route
     // (settings.shape) also has its subject's drawn outline ([[lon, lat], ...]), whether its points were edited by hand
     // since they were made, the outline being drawn (or null) and the shape the points were last made from
     var state = {points: [], selected: null, takeoff: null, poi: null, picking: false, planTimer: null, planRequest: 0,
                  view3d: false, basemap: null, fetchingGrounds: false, outline: [], edited: false, drawing: null, madeFrom: null,
-                 tool: "pointer"};
+                 tool: "pointer", shot: null};
 
     function escapeHtml(t) { return String(t).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
 
@@ -38,7 +38,11 @@
 
     var routeModel = "m4t";
     try { routeModel = JSON.parse(document.getElementById("mp-route-model").textContent) || "m4t"; } catch (e) { routeModel = "m4t"; }
-    var form = window.MissionPlannerWaypointForm.createWaypointForm(document, Core, onFormChange, routeModel, onPointChange);
+    var form = window.MissionPlannerWaypointForm.createWaypointForm(document, Core, onFormChange, routeModel, onPointChange, {
+        add: function () { var t = gimbalTarget(); if (t) addShot(window.MissionPlannerGimbalView.shotAim(t)); },
+        focus: function (k) { if (state.shot !== k) { state.shot = k; form.selectShot(k); updateGimbal(); } },
+        deleted: function (k) { if (state.shot === k) state.shot = null; else if (state.shot !== null && state.shot > k) state.shot--; }
+    });
 
     var savedSettings = {};
     try { savedSettings = JSON.parse(document.getElementById("mp-route-settings").textContent) || {}; } catch (e) { savedSettings = {}; }
@@ -147,8 +151,9 @@
             els.errors.textContent = "";
             showResults(r.data);
             setLines(r.data);
-            // a pano between the ends needs Stop and turn: the KMZ is refused until then (the KML has no actions)
-            var stop = Core.panoStopError(state.points, parsed.values.turn_mode);
+            // a pano or a fixed-angle photo between the ends needs Stop and turn: the KMZ is refused until then (the KML
+            // has no actions)
+            var stop = Core.stopError(state.points, parsed.values.turn_mode);
             els.errors.textContent = stop || "";
             els.download.disabled = !!stop;
             els.downloadKml.disabled = false;
@@ -427,10 +432,10 @@
         markers.forEach(function (m) { m.remove(); });
         markers = state.points.map(function (p, i) {
             var div = document.createElement("div");
-            div.className = "mp-wp-marker" + (i === state.selected ? " selected" : "") + (p.photo ? " photo" : "") + (p.pano ? " pano" : "") +
+            div.className = "mp-wp-marker" + (i === state.selected ? " selected" : "") + (p.pano ? " pano" : "") +
                 (p.video ? " video-" + p.video : "");
             div.textContent = String(i + 1);
-            div.title = "Point " + (i + 1) + (p.photo ? " (photo)" : "") + (p.pano ? " (360 pano)" : "");
+            markPhotos(div, p);
             var label = document.createElement("span");
             label.className = "mp-wp-height";
             label.hidden = true;
@@ -474,14 +479,26 @@
         showPoi();
     }
 
-    // Shows the point in the panel (null: closes the panel)
+    // A marker's photo look and title: a photo point when it takes a photo or fixed-angle ones, their count in a badge
+    function markPhotos(div, p) {
+        var shots = p.shots ? p.shots.length : 0;
+        div.classList.toggle("photo", !!p.photo || shots > 0);
+        if (shots) div.setAttribute("data-shots", String(shots)); else div.removeAttribute("data-shots");
+        var n = div.firstChild && div.firstChild.nodeType === 3 ? div.firstChild.nodeValue : "";
+        div.title = "Point " + n + (p.photo ? " (photo)" : "") + (shots ? " (" + shots + " fixed-angle photo" + (shots > 1 ? "s" : "") + ")" : "") +
+            (p.pano ? " (360 pano)" : "");
+    }
+
+    // Shows the point in the panel (null: closes the panel); another point shows its own aim in the Gimbal view
     function select(i) {
+        if (i !== state.selected) state.shot = null;
         state.selected = i;
         els.pointForm.hidden = i === null;
         els.pointErrors.textContent = "";
         if (i !== null) {
             els.pointTitle.textContent = "Point " + (i + 1) + " of " + state.points.length;
             form.writePoint(state.points[i]);
+            form.selectShot(state.shot);
             form.refresh();
             els.pointInsert.disabled = i >= state.points.length - 1;
         }
@@ -504,7 +521,8 @@
         if (!parsed.ok) return;
         state.points = Core.updatePoint(state.points, state.selected, parsed.values);
         pointsEdited();
-        markers[state.selected].getElement().classList.toggle("photo", parsed.values.photo);
+        if (state.shot !== null && state.shot >= parsed.values.shots.length) state.shot = null;
+        markPhotos(markers[state.selected].getElement(), state.points[state.selected]);
         markers[state.selected].getElement().classList.toggle("pano", parsed.values.pano);
         markers[state.selected].getElement().classList.toggle("video-start", parsed.values.video === "start");
         markers[state.selected].getElement().classList.toggle("video-stop", parsed.values.video === "stop");
@@ -900,10 +918,59 @@
         var p = state.points[i], values = form.read(), routePitch = parseFloat(values.gimbal_pitch);
         var resolved = route3d && route3d.resolved(), path = resolved && resolved.points && resolved.points[0];
         var asl = path && path.length === state.points.length && path[i] ? path[i][2] : null;
-        var mode = isPoiRoute ? "towardPOI" : values.heading_mode;
-        return {index: i, lng: p.lon, lat: p.lat, asl: asl,
-                heading: GimbalView.headingAt(state.points, i, mode, state.poi), turn: GimbalView.turnAt(state.points, i, mode),
-                pitch: GimbalView.pitchAt(state.points, i, isFinite(routePitch) ? routePitch : null)};
+        var mode = isPoiRoute ? "towardPOI" : values.heading_mode, shots = p.shots || [];
+        var t = {index: i, lng: p.lon, lat: p.lat, asl: asl,
+                 heading: GimbalView.headingAt(state.points, i, mode, state.poi), turn: GimbalView.turnAt(state.points, i, mode),
+                 pitch: GimbalView.pitchAt(state.points, i, isFinite(routePitch) ? routePitch : null),
+                 shots: shotsOffered ? {count: shots.length, selected: shots[state.shot] ? state.shot : null, max: Core.MAX_SHOTS} : null};
+        return t.shots && t.shots.selected !== null ? Object.assign(t, GimbalView.shotTarget(shots[state.shot], state.shot)) : t;
+    }
+
+    // DJI Fly drones take no fixed-angle photos: the point panel has no list for them, nor the Gimbal view buttons
+    var shotsOffered = !document.getElementById("mp-point-shots-block").hidden;
+
+    // A fixed-angle photo at this aim ({heading, pitch}) for the Gimbal view's point, which is selected, the photo shown
+    function addShot(aim) {
+        var i = gimbalIndex();
+        if (i === null || (state.points[i].shots || []).length >= Core.MAX_SHOTS) return;
+        var shots = (state.points[i].shots || []).concat([{heading: aim.heading, pitch: aim.pitch}]);
+        state.points = Core.updatePoint(state.points, i, {shots: shots});
+        if (state.selected !== i) select(i);
+        state.shot = shots.length - 1;
+        form.writePoint(state.points[i]);
+        form.selectShot(state.shot);
+        markPhotos(markers[i].getElement(), state.points[i]);
+        pointsEdited();
+        setDirty(true);
+        schedulePlan();
+        updateGimbal();
+    }
+
+    // A photo's button under the Gimbal view (null: the point's aim): its point is selected, the photo shown
+    function showShot(k) {
+        var i = gimbalIndex();
+        if (i === null) return;
+        if (state.selected !== i) select(i);
+        state.shot = k;
+        form.selectShot(k);
+        updateGimbal();
+    }
+
+    // The wheel or a drag aimed fixed-angle photo k of the Gimbal view's point
+    function setShot(k, change, which) {
+        var i = gimbalIndex(), shots = i === null ? null : state.points[i].shots;
+        if (!shots || !shots[k]) return;
+        shots = shots.slice();
+        shots[k] = Object.assign({}, shots[k], change);
+        state.points = Core.updatePoint(state.points, i, {shots: shots});
+        if (state.selected === i) {
+            form.writePoint(state.points[i]);
+            flash(form.shotInput(k, which));
+        }
+        pointsEdited();
+        setDirty(true);
+        schedulePlan();
+        updateGimbal();
     }
 
     // A field the wheel changed lights up for a moment, so one sees where the view's pitch is kept
@@ -917,6 +984,7 @@
     // The wheel set a pitch, as if typed in the setting the view's pitch comes from (gimbal_view.pitchAt): the route's
     // Gimbal pitch, or the own pitch of the point `from` (the shown one, or the last before it that sets one)
     function setGimbalPitch(pitch, target, from) {
+        if (target === "shot") { setShot(from, {pitch: pitch}, "pitch"); return; }
         if (target === "route") {
             form.write({gimbal_pitch: String(pitch)});
             flash(root.querySelector("#mp-gimbal-pitch"));
@@ -935,8 +1003,10 @@
         updateGimbal();
     }
 
-    // A drag in the view turned the aircraft: the heading of point `from` (set per point only), as if typed
-    function setGimbalHeading(heading, from) {
+    // A drag in the view turned the aircraft: the heading of point `from` (set per point only), as if typed, or of the
+    // fixed-angle photo `from` (mode "shot")
+    function setGimbalHeading(heading, from, mode) {
+        if (mode === "shot") { setShot(from, {heading: heading}, "heading"); return; }
         if (!state.points[from]) return;
         state.points = Core.updatePoint(state.points, from, {heading: heading});
         if (state.selected === from) {
@@ -965,6 +1035,8 @@
         },
         onPitch: setGimbalPitch,
         onHeading: setGimbalHeading,
+        onShot: showShot,
+        onAddShot: addShot,
         onToggle: function (open) { gimbalButtons.forEach(function (b) { b.classList.toggle("active", open); }); }
     });
     function updateGimbal() { if (gimbal) gimbal.update(); }

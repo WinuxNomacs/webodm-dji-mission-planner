@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed-angle photos at a waypoint (Pilot 2 drones): any number per point, each at its own heading and gimbal pitch,
+  added in the point panel or with the Gimbal view's "+ Photo at this angle" and aimed by dragging in the view (its
+  buttons pick the point's aim or a photo), written as FlightHub 2 and Pilot 2 write "Take Photo (Fixed Angle)". The
+  aircraft is aimed back at the point's heading and pitch after them; they count as photos and need "Stop and turn".
+  Pilot 2's missions with them now import; one on the zoom camera is refused for now.
 - Video started and stopped at any waypoint (Pilot 2 drones): the point panel's Video: Start / Stop, alternating, when
   "Record video from the first point to the last" is unticked (ticking it clears them); a video never stopped stops at
   the last point. The recorded legs show as a teal band on the map, the Start and Stop points with a red mark. Pilot

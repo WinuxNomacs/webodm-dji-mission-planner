@@ -9,7 +9,8 @@ What the two files share with an area mission (missionConfig, the payload) comes
 
 Only these actions are written: rotateYaw, gimbalRotate (pitch only), startRecord / stopRecord (Pilot 2's place, after
 the aim: m4t-test-waypoint.kmz), hover, panoShot (a 360 pano on the wide camera,
-as in the user's samples m4t-wp-pano-wide.kmz and Pilot 2's TestWaypointRoute.kmz) and takePhoto at points;
+as in the user's samples m4t-wp-pano-wide.kmz and Pilot 2's TestWaypointRoute.kmz), orientedShoot (a photo at a fixed
+angle: the user's FlightHub 2 sample m4t-wp-fixed-angle.kmz and TestWaypointRoute.kmz) and takePhoto at points;
 startRecord / stopRecord and interval photos over the whole route; gimbalEvenlyRotate between points for a steady
 gimbal.
 """
@@ -21,6 +22,8 @@ import zipfile
 from collections import namedtuple
 from xml.etree import ElementTree as ET
 
+from .cameras import CAMERAS_BY_MODEL
+from .drones import DRONES
 from .wpml import (known, GEOD, ExportError, action_group, add, check_cameras, check_choices,
                    check_flight, coordinate, is_number, k, kml_root, lens_index, mission_config, signed_degrees, simple_action, to_xml)
 
@@ -53,7 +56,13 @@ PANO_TIME = 50.0
 # (62.8 s for 6 such points) needs beyond the legs and the two stops
 CURVE_TIME = 1.44
 
-Point = namedtuple("Point", "lat lon height heading pitch photo hover ground pano video")
+# The most fixed-angle photos a point takes: the planner's own limit (DJI's is not documented)
+MAX_SHOTS = 50
+# A 35 mm film frame's diagonal, mm: a camera's focal length as the apps write it (orientedShoot's focalLength, 24 for
+# the M4T's wide camera) is its lens's times this over the sensor's diagonal
+FILM_DIAGONAL_MM = 43.267
+
+Point = namedtuple("Point", "lat lon height heading pitch photo hover ground pano video shots")
 # height: meters, in the route's height mode, or None for the route's height
 # heading: the aircraft's heading at the point (degrees from north, -180 to 180), or None to leave it
 # pitch: the gimbal's pitch from there on (degrees, -90 straight down), or None to leave it
@@ -61,6 +70,9 @@ Point = namedtuple("Point", "lat lon height heading pitch photo hover ground pan
 # ground: WGS84-ellipsoidal ground height under the point (missions/elevation.py), for AGL; None until fetched
 # pano: take a 360 pano at the point (the wide camera); the aircraft must stop there (check_stops)
 # video: None, "start" or "stop" a video there (alternating; one still recording stops at the last point)
+# shots: the photos taken at a fixed angle there, in order (Shot: the aircraft turns to its heading, the gimbal to its
+# pitch); the aircraft must stop there (check_stops)
+Shot = namedtuple("Shot", "heading pitch")
 
 Settings = namedtuple("Settings", "points cameras height_mode height speed gimbal_pitch heading_mode turn_mode "
                                   "takeoff_mode finish_action exit_on_rc_lost takeoff_security_height takeoff_ref_point "
@@ -78,8 +90,29 @@ def check_height(value, height_mode, label):
         raise ExportError("The %s must be between %g and %g meters" % (label, MIN_HEIGHT, MAX_HEIGHT))
 
 
+def shots_of(n, shots):
+    """The point's fixed-angle photos, checked: [{heading, pitch}, ...] -> (Shot, ...)"""
+    if shots is None:
+        return ()
+    if not isinstance(shots, (list, tuple)):
+        raise ExportError("The fixed-angle photos at point %d must be a list" % n)
+    if len(shots) > MAX_SHOTS:
+        raise ExportError("Point %d takes more than %d fixed-angle photos" % (n, MAX_SHOTS))
+    out = []
+    for m, shot in enumerate(shots, start=1):
+        if not isinstance(shot, dict) or set(shot) != {"heading", "pitch"}:
+            raise ExportError("Fixed-angle photo %d at point %d needs a heading and a pitch" % (m, n))
+        if not is_number(shot["heading"]):
+            raise ExportError("The heading of fixed-angle photo %d at point %d must be a number of degrees" % (m, n))
+        if not (is_number(shot["pitch"]) and MIN_PITCH <= shot["pitch"] <= MAX_PITCH):
+            raise ExportError("The pitch of fixed-angle photo %d at point %d must be between %g and %g degrees"
+                              % (m, n, MIN_PITCH, MAX_PITCH))
+        out.append(Shot(heading=round(signed_degrees(float(shot["heading"])), 9), pitch=float(shot["pitch"])))
+    return tuple(out)
+
+
 def point(n, lat, lon, height=None, heading=None, pitch=None, photo=False, hover=0, ground=None, pano=False,
-          video=None, height_mode="alt"):
+          video=None, shots=None, height_mode="alt"):
     """A Point, checked; n is its number for the messages (from 1)"""
     if not (is_number(lat) and -90 <= lat <= 90 and is_number(lon) and -180 <= lon <= 180):
         raise ExportError("Point %d is not a latitude and longitude" % n)
@@ -102,7 +135,7 @@ def point(n, lat, lon, height=None, heading=None, pitch=None, photo=False, hover
     return Point(lat=float(lat), lon=float(lon), height=None if height is None else float(height),
                  heading=None if heading is None else round(signed_degrees(float(heading)), 9),
                  pitch=None if pitch is None else float(pitch), photo=photo, hover=float(hover),
-                 ground=None if ground is None else float(ground), pano=pano, video=video)
+                 ground=None if ground is None else float(ground), pano=pano, video=video, shots=shots_of(n, shots))
 
 
 def settings(points, cameras, height=50.0, height_mode="alt", speed=5.0, gimbal_pitch=None,
@@ -114,7 +147,7 @@ def settings(points, cameras, height=50.0, height_mode="alt", speed=5.0, gimbal_
     """
     The settings of the route, checked.
 
-    :param points: [{lat, lon, height?, heading?, pitch?, photo?, hover?, ground?, pano?, video?}, ...] in flying order
+    :param points: [{lat, lon, height?, heading?, pitch?, photo?, hover?, ground?, pano?, video?, shots?}, ...] in flying order
         (see Point)
     :param cameras: [Camera, ...], all of them cameras of the model (cameras.CAMERAS_BY_MODEL)
     :param height: the height of the points that have none of their own, in the height mode
@@ -337,18 +370,22 @@ def stops(s, i):
 
 def has_actions(s, i, pitch):
     p = s.points[i]
-    return (p.heading is not None or pitch is not None or p.hover > 0 or p.photo or p.pano or p.video is not None
-            or stops_video_at_end(s, i))
+    return (p.heading is not None or pitch is not None or p.hover > 0 or p.photo or p.pano or p.shots
+            or p.video is not None or stops_video_at_end(s, i))
 
 
 def check_stops(s):
-    """A pano needs the aircraft to stay at its point: a route that does not stop at the points (the ends always
-    stop) cannot be downloaded with one between them"""
+    """A pano or a fixed-angle photo needs the aircraft to stay at its point: a route that does not stop at the
+    points (the ends always stop) cannot be downloaded with one between them"""
     if s.turn_mode == "stop":
         return
-    passing = [n for n, p in enumerate(s.points, start=1) if p.pano and 1 < n < len(s.points)]
+    middle = s.points[1:-1]
+    passing = [n for n, p in enumerate(middle, start=2) if p.pano or p.shots]
     if passing:
-        raise ExportError("A pano needs the aircraft to stop: choose Stop and turn at the points (%s)" % points_text(passing))
+        panos, shots = any(p.pano for p in middle), any(p.shots for p in middle)
+        what = "A pano or a fixed-angle photo" if panos and shots else "A pano" if panos else "A fixed-angle photo"
+        raise ExportError("%s needs the aircraft to stop: choose Stop and turn at the points (%s)"
+                          % (what, points_text(passing)))
 
 
 def plan(s, strict=False):
@@ -363,7 +400,7 @@ def plan(s, strict=False):
         elif s.turn_mode == "curve":
             duration += CURVE_TIME
         duration += p.hover + (PANO_TIME if p.pano else 0)
-    photos = sum(1 for p in s.points if p.photo)
+    photos = sum(1 for p in s.points if p.photo) + sum(len(p.shots) for p in s.points)
     if s.photo_interval_mode == "distance":
         photos += int(length // s.photo_interval) + 1
     elif s.photo_interval_mode == "time":
@@ -482,20 +519,70 @@ def point_actions(placemark, s, i, pitch, flown, ids):
         simple_action(group, action_id, "panoShot", payloadPositionIndex=0, useGlobalPayloadLensIndex=0,
                       payloadLensIndex="wide", actionUUID=pano_uuid(p, i), panoShotSubMode="panoShot_360")
         action_id += 1
-        held = held_pitches(s)[i]
-        if p.photo:     # the pano leaves the aircraft and the gimbal turned: aimed again for the photo, as Pilot 2 does
-            if p.heading is not None:
-                simple_action(group, action_id, "rotateYaw", aircraftHeading=p.heading, aircraftPathMode="counterClockwise")
-                action_id += 1
-            if held is not None:
-                gimbal_rotate(group, action_id, held)
-                action_id += 1
+    for m, shot in enumerate(p.shots):
+        oriented_shoot(group, action_id, s, i, m, shot, flown)
+        action_id += 1
+    held = held_pitches(s)[i]
+    if p.shots:
+        # the shots leave the aircraft and the gimbal turned: aimed again at what the point holds, for its photo and
+        # the points after it (a heading set per point, the gimbal's pitch unless a steady gimbal eases it)
+        heading = held_heading(s, i)
+        if heading is not None:
+            simple_action(group, action_id, "rotateYaw", aircraftHeading=heading, aircraftPathMode="counterClockwise")
+            action_id += 1
+        if held is not None and not steady_gimbal(s):
+            gimbal_rotate(group, action_id, held)
+            action_id += 1
+    elif p.pano and p.photo:     # the pano leaves the aircraft and the gimbal turned: aimed again for the photo, as Pilot 2 does
+        if p.heading is not None:
+            simple_action(group, action_id, "rotateYaw", aircraftHeading=p.heading, aircraftPathMode="counterClockwise")
+            action_id += 1
+        if held is not None:
+            gimbal_rotate(group, action_id, held)
+            action_id += 1
     if p.photo:
         if flown:
             simple_action(group, action_id, "takePhoto", payloadPositionIndex=0, useGlobalPayloadLensIndex=1,
                           payloadLensIndex=lens_index(s))
         else:
             simple_action(group, action_id, "takePhoto", payloadPositionIndex=0, useGlobalPayloadLensIndex=1)
+
+
+def held_heading(s, i):
+    """The heading the aircraft holds at point i of a route whose headings are set per point: the last one set at or
+    before it (None before the first, and under the other heading modes, where the route turns the aircraft)"""
+    if s.heading_mode != "manually":
+        return None
+    for p in reversed(s.points[:i + 1]):
+        if p.heading is not None:
+            return p.heading
+    return None
+
+
+def wide_focal_length(model):
+    """The wide camera's focal length as the apps write it (35 mm equivalent, whole millimetres: 24 for the M4T)"""
+    cameras = CAMERAS_BY_MODEL[model]
+    camera = cameras.get("visable") or next(c for k, c in cameras.items() if k != "ir")
+    return round(camera.focal_mm * FILM_DIAGONAL_MM / math.hypot(camera.sensor_w_mm, camera.sensor_h_mm))
+
+
+def oriented_shoot(group, action_id, s, i, m, shot, flown):
+    """A photo at a fixed angle, with the parameters FlightHub 2 and Pilot 2 write (m4t-wp-fixed-angle.kmz,
+    TestWaypointRoute.kmz): the aircraft turns to the heading (the gimbal's yaw the same), the gimbal tilts, the photo is
+    taken with the route's cameras. The apps keep a reference photo by orientedFilePath; neither puts one in the KMZ."""
+    lens = {"payloadLensIndex": lens_index(s)} if flown else {}
+    simple_action(group, action_id, "orientedShoot", gimbalPitchRotateAngle=shot.pitch, gimbalRollRotateAngle=0,
+                  gimbalYawRotateAngle=shot.heading, focusX=0, focusY=0, focusRegionWidth=0, focusRegionHeight=0,
+                  focalLength=wide_focal_length(s.model), aircraftHeading=shot.heading, accurateFrameValid=0,
+                  payloadPositionIndex=0, useGlobalPayloadLensIndex=1, **lens, targetAngle=0,
+                  actionUUID=shot_uuid(s.points[i], i, m, "action"), imageWidth=0, imageHeight=0, AFPos=0, gimbalPort=0,
+                  orientedCameraType=DRONES[s.model].payload, orientedFilePath=shot_uuid(s.points[i], i, m, "file"),
+                  orientedFileMD5=None, orientedFileSize=0, orientedPhotoMode="normalPhoto")
+
+
+def shot_uuid(p, i, m, what):
+    """A fixed-angle photo's actionUUID or reference photo id: from the point and the shot, as pano_uuid"""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "mission-planner:shot-%s:%d:%d:%r:%r" % (what, i, m, p.lat, p.lon)))
 
 
 def pano_uuid(p, i):

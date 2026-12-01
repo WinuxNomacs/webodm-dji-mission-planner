@@ -59,8 +59,10 @@
     };
     var UNIT_LABEL_TEXT = {length: "m", speed: "m/s"}, IMPERIAL_LABEL_TEXT = {length: "ft", speed: "mph"};
 
-    // model: the route's aircraft ("m4t" when left out); a model without the thermal camera never takes thermal photos
-    function createWaypointForm(doc, Core, onChange, model, onPointChange) {
+    // model: the route's aircraft ("m4t" when left out); a model without the thermal camera never takes thermal photos.
+    // shotHooks: what the point panel's fixed-angle photos tell the planner: {add() (the Add button), focus(k) (a row's
+    // field was focused), deleted(k) (row k was removed, before onPointChange)}
+    function createWaypointForm(doc, Core, onChange, model, onPointChange, shotHooks) {
         function el(id) { return doc.getElementById(id); }
         model = model || "m4t";
         var cameras = Object.keys(Core.GSD_PER_M_BY_MODEL[model]);
@@ -169,13 +171,78 @@
             refresh();
         }
 
-        // The selected point, in metric like read(): {height, heading, pitch, hover: text, photo, pano: "true"/"false", video: ""/"start"/"stop"}
-        function readPoint() { return readFields(POINT_FIELDS); }
+        // The selected point, in metric like read(): {height, heading, pitch, hover: text, photo, pano: "true"/"false",
+        // video: ""/"start"/"stop", shots: [{heading, pitch} as text]}
+        function readPoint() {
+            var values = readFields(POINT_FIELDS);
+            values.shots = shotRows().map(function (row) {
+                return {heading: row.querySelector(".mp-shot-heading").value, pitch: row.querySelector(".mp-shot-pitch").value};
+            });
+            return values;
+        }
 
         function writePoint(point) {
             writeFields(POINT_FIELDS, {height: point.height, heading: point.heading, pitch: point.pitch,
                                        hover: point.hover ? point.hover : "", photo: point.photo, pano: !!point.pano,
                                        video: point.video || ""});
+            writeShots(point.shots || []);
+        }
+
+        // -- the point's fixed-angle photos: a row each (its number, heading and pitch, a delete button) ----------------
+        function shotList() { return el("mp-point-shots"); }
+        function shotRows() { return shotList() ? [].slice.call(shotList().querySelectorAll(".mp-shot-row")) : []; }
+
+        function shotRow(k) {
+            var row = doc.createElement("div");
+            row.className = "mp-shot-row";
+            row.innerHTML = '<span class="mp-shot-n"></span>' +
+                '<input type="number" step="any" class="form-control input-sm mp-shot-heading" title="Heading (degrees from north: the aircraft turns to it)">' +
+                '<input type="number" step="any" class="form-control input-sm mp-shot-pitch" title="Gimbal pitch (degrees, -90 straight down)">' +
+                '<button type="button" class="btn btn-default btn-xs mp-shot-delete" title="Remove this photo"><i class="fa fa-trash"></i></button>';
+            numberRow(row, k);
+            return row;
+        }
+
+        function numberRow(row, k) {
+            row.setAttribute("data-shot", String(k));
+            row.querySelector(".mp-shot-n").textContent = String(k + 1);
+            row.querySelector(".mp-shot-heading").setAttribute("aria-label", "Heading of fixed-angle photo " + (k + 1));
+            row.querySelector(".mp-shot-pitch").setAttribute("aria-label", "Pitch of fixed-angle photo " + (k + 1));
+        }
+
+        // The rows for these shots ({heading, pitch} numbers): kept while their count is the same (the Gimbal view
+        // writes them as it is dragged), else made again
+        function writeShots(shots) {
+            var list = shotList();
+            if (!list) return;
+            var rows = shotRows();
+            if (rows.length !== shots.length) {
+                list.innerHTML = "";
+                rows = shots.map(function (shot, k) { var row = shotRow(k); list.appendChild(row); return row; });
+            }
+            shots.forEach(function (shot, k) {
+                rows[k].querySelector(".mp-shot-heading").value = String(shot.heading);
+                rows[k].querySelector(".mp-shot-pitch").value = String(shot.pitch);
+            });
+            shotsShown();
+        }
+
+        // The column names show over the rows, and Add is off at the limit
+        function shotsShown() {
+            var n = shotRows().length;
+            if (el("mp-point-shots-cols")) el("mp-point-shots-cols").hidden = n === 0;
+            if (el("mp-point-shot-add")) el("mp-point-shot-add").disabled = n >= Core.MAX_SHOTS;
+        }
+
+        // The row of the shot the Gimbal view shows (null: none)
+        function selectShot(k) {
+            shotRows().forEach(function (row, i) { row.classList.toggle("active", i === k); });
+        }
+
+        // A shot's field, to light it up
+        function shotInput(k, which) {
+            var row = shotRows()[k];
+            return row ? row.querySelector(which === "heading" ? ".mp-shot-heading" : ".mp-shot-pitch") : null;
         }
 
         // Switches the unit the lengths and speeds are shown in; the metric values in the form stay the same
@@ -208,8 +275,26 @@
         el("mp-form").addEventListener("change", function () { refresh(); changed(); });
         el("mp-point-form").addEventListener("input", pointChanged);
         el("mp-point-form").addEventListener("change", pointChanged);
+        if (shotList()) {
+            shotList().addEventListener("focusin", function (e) {
+                var row = e.target.closest(".mp-shot-row");
+                if (row && shotHooks && shotHooks.focus) shotHooks.focus(parseInt(row.getAttribute("data-shot"), 10));
+            });
+            shotList().addEventListener("click", function (e) {
+                var button = e.target.closest(".mp-shot-delete");
+                if (!button) return;
+                var row = button.closest(".mp-shot-row"), k = parseInt(row.getAttribute("data-shot"), 10);
+                row.parentNode.removeChild(row);
+                shotRows().forEach(numberRow);
+                shotsShown();
+                if (shotHooks && shotHooks.deleted) shotHooks.deleted(k);
+                pointChanged();
+            });
+            el("mp-point-shot-add").addEventListener("click", function () { if (shotHooks && shotHooks.add) shotHooks.add(); });
+        }
 
         return {read: read, write: write, refresh: refresh, readPoint: readPoint, writePoint: writePoint,
+                selectShot: selectShot, shotInput: shotInput,
                 readShape: readShape, writeShape: writeShape, setUnits: setUnits, getUnits: function () { return unitSystem; }};
     }
 

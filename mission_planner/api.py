@@ -293,7 +293,8 @@ def geojson(plan):
 
 def waypoint_summary(plan, s):
     return {"length": plan.length, "duration": plan.duration, "photos": plan.photos, "speed": s.speed,
-            "points": len(s.points), "panos": sum(1 for p in s.points if p.pano)}
+            "points": len(s.points), "panos": sum(1 for p in s.points if p.pano),
+            "shots": sum(len(p.shots) for p in s.points)}
 
 
 def waypoint_geojson(s):

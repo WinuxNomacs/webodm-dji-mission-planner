@@ -55,16 +55,19 @@ const HTML = `
   <label id="mp-point-height-label"></label><input id="mp-point-height">
   <div id="mp-point-heading-row"><input id="mp-point-heading"></div>
   <input id="mp-point-pitch"><input id="mp-point-hover"><input type="checkbox" id="mp-point-photo"><input type="checkbox" id="mp-point-pano"><div id="mp-point-video-row"><select id="mp-point-video"><option value=""></option><option value="start"></option><option value="stop"></option></select></div>
+  <div id="mp-point-shots-block"><button type="button" id="mp-point-shot-add">Add</button><div id="mp-point-shots-cols" hidden></div><div id="mp-point-shots"></div></div>
 </form>`;
 
-let form, changes, pointChanges;
+let form, changes, pointChanges, hooks;
 const $ = id => document.getElementById(id);
 const type = (id, value) => { $(id).value = value; $(id).dispatchEvent(new Event("input", {bubbles: true})); };
 const click = id => $(id).dispatchEvent(new MouseEvent("click", {bubbles: true}));
 
 function make(model) {
     document.body.innerHTML = HTML;
-    form = createWaypointForm(document, Core, () => { changes++; }, model, () => { pointChanges++; });
+    hooks = [];
+    form = createWaypointForm(document, Core, () => { changes++; }, model, () => { pointChanges++; },
+                              {add: () => hooks.push(["add"]), focus: k => hooks.push(["focus", k]), deleted: k => hooks.push(["deleted", k])});
     form.write(Core.WAYPOINT_DEFAULTS);
     changes = 0;
     pointChanges = 0;
@@ -164,19 +167,69 @@ describe("the selected point", () => {
     it("writes a point and reads it back as the core's point form takes it", () => {
         form.writePoint({lat: 1, lon: 2, height: 80, heading: -30, pitch: -45, photo: true, hover: 5, ground: null, pano: true, video: "stop"});
         const p = form.readPoint();
-        expect(p).toEqual({height: "80", heading: "-30", pitch: "-45", hover: "5", photo: "true", pano: "true", video: "stop"});
-        expect(Core.parsePointForm(p, "alt").values).toEqual({height: 80, heading: -30, pitch: -45, hover: 5, photo: true, pano: true, video: "stop"});
+        expect(p).toEqual({height: "80", heading: "-30", pitch: "-45", hover: "5", photo: "true", pano: "true", video: "stop", shots: []});
+        expect(Core.parsePointForm(p, "alt").values).toEqual({height: 80, heading: -30, pitch: -45, hover: 5, photo: true, pano: true, video: "stop", shots: []});
     });
 
     it("leaves blank what the point takes from the route", () => {
         form.writePoint(Core.newPoint(1, 2));
-        expect(form.readPoint()).toEqual({height: "", heading: "", pitch: "", hover: "", photo: "false", pano: "false", video: ""});
+        expect(form.readPoint()).toEqual({height: "", heading: "", pitch: "", hover: "", photo: "false", pano: "false", video: "", shots: []});
     });
 
     it("announces a change of the point, not of the route", () => {
         type("mp-point-hover", "3");
         expect(pointChanges).toBe(1);
         expect(changes).toBe(0);
+    });
+});
+
+describe("the point's fixed-angle photos", () => {
+    const shots = [{heading: 10, pitch: -20}, {heading: -90.5, pitch: 0}];
+    const rows = () => [...document.querySelectorAll(".mp-shot-row")];
+
+    it("shows a row for each, numbered, and reads them back as the core takes them", () => {
+        form.writePoint({height: null, heading: null, pitch: null, hover: 0, photo: false, shots});
+        expect(rows().map(r => r.querySelector(".mp-shot-n").textContent)).toEqual(["1", "2"]);
+        expect($("mp-point-shots-cols").hidden).toBe(false);
+        expect(form.readPoint().shots).toEqual([{heading: "10", pitch: "-20"}, {heading: "-90.5", pitch: "0"}]);
+        expect(Core.parsePointForm(form.readPoint(), "alt").values.shots).toEqual(shots);
+        form.writePoint({height: null, heading: null, pitch: null, hover: 0, photo: false});
+        expect(rows()).toHaveLength(0);
+        expect($("mp-point-shots-cols").hidden).toBe(true);
+    });
+
+    it("keeps the rows while their count stays, so a field being aimed keeps its place", () => {
+        form.writePoint({shots});
+        const first = rows()[0];
+        form.writePoint({shots: [{heading: 11, pitch: -21}, shots[1]]});
+        expect(rows()[0]).toBe(first);
+        expect(first.querySelector(".mp-shot-heading").value).toBe("11");
+    });
+
+    it("tells the planner of a typed angle, a focused row, a removed row and the Add button", () => {
+        form.writePoint({shots});
+        const heading = rows()[1].querySelector(".mp-shot-heading");
+        heading.value = "45";
+        heading.dispatchEvent(new Event("input", {bubbles: true}));
+        expect(pointChanges).toBe(1);
+        heading.dispatchEvent(new FocusEvent("focusin", {bubbles: true}));
+        rows()[0].querySelector(".mp-shot-delete").dispatchEvent(new MouseEvent("click", {bubbles: true}));
+        expect(rows().map(r => r.querySelector(".mp-shot-n").textContent)).toEqual(["1"]);
+        expect(form.readPoint().shots).toEqual([{heading: "45", pitch: "0"}]);
+        expect(pointChanges).toBe(2);
+        click("mp-point-shot-add");
+        expect(hooks).toEqual([["focus", 1], ["deleted", 0], ["add"]]);
+    });
+
+    it("lights the row the Gimbal view shows, gives its fields, and stops adding at the limit", () => {
+        form.writePoint({shots});
+        form.selectShot(1);
+        expect(rows().map(r => r.classList.contains("active"))).toEqual([false, true]);
+        expect(form.shotInput(1, "pitch")).toBe(rows()[1].querySelector(".mp-shot-pitch"));
+        expect(form.shotInput(5, "pitch")).toBe(null);
+        expect($("mp-point-shot-add").disabled).toBe(false);
+        form.writePoint({shots: Array(Core.MAX_SHOTS).fill(shots[0])});
+        expect($("mp-point-shot-add").disabled).toBe(true);
     });
 });
 
@@ -208,7 +261,7 @@ describe("units", () => {
     it("leave degrees and seconds as they are", () => {
         form.writePoint({height: null, heading: 90, pitch: -60, photo: false, hover: 4});
         form.setUnits("imperial");
-        expect(form.readPoint()).toEqual({height: "", heading: "90", pitch: "-60", hover: "4", photo: "false", pano: "false", video: ""});
+        expect(form.readPoint()).toEqual({height: "", heading: "90", pitch: "-60", hover: "4", photo: "false", pano: "false", video: "", shots: []});
     });
 });
 

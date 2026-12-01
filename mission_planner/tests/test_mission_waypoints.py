@@ -164,10 +164,6 @@ class TestWaypointPilot2Samples(SimpleTestCase):
         for a, e in zip(ours, theirs):
             self.assertAlmostEqual(a, e, places=3)
 
-    def test_missions_with_actions_the_planner_cannot_write_are_refused_with_the_points(self):
-        with self.assertRaisesRegex(KmzImportError, r"actions the planner cannot write yet: orientedShoot \(point 1\)\."):
-            read_kmz_route(sample("TestWaypointRoute.kmz"), "x")
-
 
 POI = [round(LAT0 + 0.00025, 6), round(LON0 + 0.00025, 6)]
 
@@ -377,6 +373,141 @@ class TestWaypointPano(SimpleTestCase):
         _, _, b = read_kmz_route(sample("m4t-wp-pano-wide.kmz"), "x")
         b["points"] = [dict(p, ground=200.0 + i) for i, p in enumerate(b["points"])]     # AGL: the grounds fetched
         TestWaypointRoundTrip.round_trip(self, b)
+
+
+def shot_points(*shots, n=3, at=1):
+    """n points, these fixed-angle photos ((heading, pitch), ...) at point `at` (from 0)"""
+    points = square(n)
+    points[at]["shots"] = [{"heading": h, "pitch": p} for h, p in shots]
+    return points
+
+
+def action_params(data, func, name="wpmz/waylines.wpml"):
+    """The parameters of each action `func` in the file, in order"""
+    out = []
+    for a in re.findall(r"<wpml:action>(.*?)</wpml:action>", files(data)[name].decode(), re.S):
+        if "<wpml:actionActuatorFunc>%s<" % func in a:
+            out.append(dict(re.findall(r"<wpml:(\w+)>([^<]*)</wpml:\w+>", a.split("actionActuatorFuncParam>", 1)[1])))
+    return out
+
+
+def rezip(data, change):
+    """The KMZ with change(text) applied to both its files"""
+    import io
+    import zipfile
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name, content in files(data).items():
+            z.writestr(name, change(content.decode()) if name.endswith((".kml", ".wpml")) else content)
+    return out.getvalue()
+
+
+class TestWaypointShots(SimpleTestCase):
+    def test_the_samples_fixed_angle_photos_are_imported_at_their_points(self):
+        _, _, b = read_kmz_route(sample("TestWaypointRoute.kmz"), "x")
+        self.assertEqual([p["shots"] for p in b["points"]], [[{"heading": -63.796, "pitch": -2.902}], [], []])
+        # FlightHub's sample, its pano on the zoom camera refused until Phase 35: the same file with a wide pano
+        with self.assertRaisesRegex(KmzImportError, "The pano at point 2 is taken with the zoom camera"):
+            read_kmz_route(sample("m4t-wp-fixed-angle.kmz"), "x")
+        wide = rezip(sample("m4t-wp-fixed-angle.kmz"), lambda t: t.replace(
+            "<wpml:payloadLensIndex>zoom</wpml:payloadLensIndex>", "<wpml:payloadLensIndex>wide</wpml:payloadLensIndex>"))
+        _, _, b = read_kmz_route(wide, "x")
+        self.assertEqual([p["shots"] for p in b["points"]], [[], [], [{"heading": 0.619, "pitch": -12.974}]])
+
+    def test_a_fixed_angle_photo_on_the_zoom_camera_is_refused(self):
+        data = waypoints.build_kmz(route(points=shot_points((10, -20))), now=NOW)
+        zoomed = rezip(data, lambda t: t.replace("<wpml:focalLength>24</wpml:focalLength>",
+                                                 "<wpml:focalLength>72</wpml:focalLength>"))
+        with self.assertRaisesRegex(KmzImportError, r"Fixed-angle photo 1 at point 2 is taken with the zoom camera \(72 mm\)"):
+            read_kmz_route(zoomed, "x")
+
+    def test_a_fixed_angle_photo_adds_no_time_as_flighthub_estimates(self):
+        theirs = [float(wpml_values(sample(name), "duration")[0]) for name in ("m4t-wp-pano-zoom.kmz", "m4t-wp-fixed-angle.kmz")]
+        self.assertAlmostEqual(theirs[0], theirs[1], places=6)
+        photo = square(3)
+        photo[2]["photo"] = True
+        shots = [dict(p) for p in photo]
+        shots[2]["shots"] = [{"heading": 0.619, "pitch": -12.974}]
+        self.assertAlmostEqual(waypoints.plan(route(points=photo)).duration, waypoints.plan(route(points=shots)).duration)
+
+    def test_a_fixed_angle_photo_has_the_parameters_pilot_2_and_flighthub_write(self):
+        data = waypoints.build_kmz(route(points=shot_points((-63.796, -2.902), n=3, at=0)), now=NOW)
+        for name in ("wpmz/template.kml", "wpmz/waylines.wpml"):
+            with self.subTest(name):
+                ours = action_params(data, "orientedShoot", name)[0]
+                theirs = action_params(sample("TestWaypointRoute.kmz"), "orientedShoot", name)[0]
+                self.assertEqual(list(ours), list(theirs))
+                ids = ("actionUUID", "orientedFilePath")
+                self.assertEqual({k: v for k, v in ours.items() if k not in ids}, {k: v for k, v in theirs.items() if k not in ids})
+                for k in ids:
+                    self.assertRegex(ours[k], r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+                self.assertNotEqual(ours["actionUUID"], ours["orientedFilePath"])
+                self.assertIn("orientedFileMD5", files(data)[name].decode())
+        # FlightHub's: the same values but the lenses, which it sets on the shot itself
+        flighthub = action_params(sample("m4t-wp-fixed-angle.kmz"), "orientedShoot")[0]
+        self.assertEqual((flighthub["focalLength"], flighthub["orientedCameraType"], flighthub["orientedFileSize"]), ("24", "89", "0"))
+        # the same route gives the same ids; the M4E's camera type is its own
+        self.assertEqual(data, waypoints.build_kmz(route(points=shot_points((-63.796, -2.902), n=3, at=0)), now=NOW))
+        m4e = waypoints.build_kmz(route(points=shot_points((5, -5)), model="m4e", cameras=["visable"]), now=NOW)
+        self.assertEqual((action_params(m4e, "orientedShoot")[0]["orientedCameraType"],
+                          action_params(m4e, "orientedShoot")[0]["focalLength"]), ("88", "24"))
+
+    def test_the_shots_come_after_the_pano_and_the_aircraft_is_aimed_again_after_them(self):
+        points = shot_points((10, -20), (100, 0), n=4)
+        points[1].update(heading=30, pitch=-45, photo=True, pano=True)
+        points[2]["shots"] = [{"heading": -90, "pitch": -10}]
+        data = waypoints.build_kmz(route(points=points, heading_mode="manually"), now=NOW)
+        self.assertEqual(point_group(data, 1), ["rotateYaw", "gimbalRotate", "panoShot", "orientedShoot", "orientedShoot",
+                                                "rotateYaw", "gimbalRotate", "takePhoto"])
+        # point 3 sets no heading or pitch: aimed again at what it holds from point 2
+        self.assertEqual(point_group(data, 2), ["orientedShoot", "rotateYaw", "gimbalRotate"])
+        self.assertEqual(wpml_values(data, "aircraftHeading")[-2:], ["-90", "30"])
+        self.assertEqual(wpml_values(data, "gimbalPitchRotateAngle")[-2:], ["-10", "-45"])
+        # along the route the route turns the aircraft: only the gimbal
+        along = waypoints.build_kmz(route(points=shot_points((10, -20)), gimbal_pitch=-60), now=NOW)
+        self.assertEqual(point_group(along, 1), ["orientedShoot", "gimbalRotate"])
+
+    def test_a_fixed_angle_photo_needs_a_heading_and_a_pitch_in_range(self):
+        for shots, message in (("x", "must be a list"), ([{"heading": 1}], "needs a heading and a pitch"),
+                               ([{"heading": "n", "pitch": 0}], "heading of fixed-angle photo 1 at point 2"),
+                               ([{"heading": 0, "pitch": 0}, {"heading": 0, "pitch": -91}], "pitch of fixed-angle photo 2 at point 2"),
+                               ([{"heading": 0, "pitch": 0}] * (waypoints.MAX_SHOTS + 1), "more than 50 fixed-angle photos")):
+            points = square(3)
+            points[1]["shots"] = shots
+            with self.subTest(message), self.assertRaisesRegex(ExportError, message):
+                route(points=points)
+        self.assertEqual(route(points=shot_points((270, 35))).points[1].shots, (waypoints.Shot(-90.0, 35.0),))
+
+    def test_a_fixed_angle_photo_needs_stop_and_turn_except_at_the_ends(self):
+        s = route(points=shot_points((10, -20)), turn_mode="pass")
+        waypoints.plan(s)
+        with self.assertRaisesRegex(ExportError, r"^A fixed-angle photo needs the aircraft to stop: choose Stop and turn at "
+                                                 r"the points \(point 2\)"):
+            waypoints.build_kmz(s, now=NOW)
+        both = shot_points((10, -20), n=4)
+        both[2]["pano"] = True
+        with self.assertRaisesRegex(ExportError, r"^A pano or a fixed-angle photo needs the aircraft to stop: .*\(points 2, 3\)"):
+            waypoints.build_kmz(route(points=both, turn_mode="curve"), now=NOW)
+        waypoints.build_kmz(route(points=shot_points((10, -20), at=2), turn_mode="pass"), now=NOW)
+
+    def test_each_shot_is_a_photo_in_the_plan_and_counted_in_the_summary(self):
+        points = shot_points((10, -20), (20, -20))
+        points[1]["photo"] = True
+        s = route(points=points)
+        self.assertEqual(waypoints.plan(s).photos, 3)
+        self.assertEqual(mission_planner_api.waypoint_summary(waypoints.plan(s), s)["shots"], 2)
+
+    def test_dji_fly_takes_no_fixed_angle_photo(self):
+        from ..missions import djifly
+        s = route(points=shot_points((10, -20)), model="mini4pro", cameras=["visable"])
+        with self.assertRaisesRegex(ExportError, "DJI Fly missions cannot take fixed-angle photos"):
+            djifly.check("waypoint", s)
+
+    def test_a_route_with_fixed_angle_photos_exports_and_imports_again_unchanged(self):
+        points = shot_points((10, -20), (190.5, 12), n=4)
+        points[1].update(heading=45, pitch=-30, photo=True)
+        TestWaypointRoundTrip.round_trip(self, body(points=points, heading_mode="manually"))
+        TestWaypointRoundTrip.round_trip(self, body(points=shot_points((10, -20)), gimbal_pitch=-60))
 
 
 def video_points(*marks):

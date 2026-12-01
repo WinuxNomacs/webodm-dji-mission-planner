@@ -612,9 +612,27 @@ describe("waypoint routes", () => {
 
     it("reads a point's settings, blank meaning the route's", () => {
         expect(Core.parsePointForm({height: "", heading: "", pitch: "", hover: "", photo: false}, "alt"))
-            .toEqual({ok: true, errors: {}, values: {height: null, heading: null, pitch: null, hover: 0, photo: false, pano: false, video: null}});
+            .toEqual({ok: true, errors: {}, values: {height: null, heading: null, pitch: null, hover: 0, photo: false, pano: false, video: null, shots: []}});
         expect(Core.parsePointForm({height: "30", heading: "270", pitch: "-45", hover: "5", photo: true, pano: "true", video: "start"}, "alt").values)
-            .toEqual({height: 30, heading: -90, pitch: -45, hover: 5, photo: true, pano: true, video: "start"});
+            .toEqual({height: 30, heading: -90, pitch: -45, hover: 5, photo: true, pano: true, video: "start", shots: []});
+    });
+
+    it("reads a point's fixed-angle photos, each with both its angles in range", () => {
+        const parse = shots => Core.parsePointForm({height: "", heading: "", pitch: "", hover: "", photo: false, shots}, "alt");
+        expect(parse([{heading: "270", pitch: "-12.5"}, {heading: "10", pitch: "35"}]).values.shots)
+            .toEqual([{heading: -90, pitch: -12.5}, {heading: 10, pitch: 35}]);
+        expect(parse([{heading: "10", pitch: "0"}, {heading: "", pitch: "0"}]).errors.shots).toBe("The heading of fixed-angle photo 2 must be a number of degrees");
+        expect(parse([{heading: "10", pitch: "-91"}]).errors.shots).toBe("The pitch of fixed-angle photo 1 must be between -90 and 35 degrees");
+        expect(parse([{heading: "10", pitch: ""}]).ok).toBe(false);
+        expect(parse(Array(Core.MAX_SHOTS + 1).fill({heading: "0", pitch: "0"})).errors.shots).toBe("A point takes at most 50 fixed-angle photos");
+        expect(Core.newPoint(1, 2).shots).toEqual([]);
+    });
+
+    it("sends each point's fixed-angle photos, none for a point saved before them", () => {
+        const points = [Core.newPoint(50, 6), Object.assign(Core.newPoint(50.001, 6), {shots: [{heading: 10, pitch: -20}]})];
+        delete points[0].shots;
+        expect(Core.waypointRequestBody(points, Core.WAYPOINT_DEFAULTS, [50, 6], "m4t").points.map(p => p.shots))
+            .toEqual([[], [{heading: 10, pitch: -20}]]);
     });
 
     it("starts a new point without a pano, and sends a point's pano to the server", () => {
@@ -644,12 +662,18 @@ describe("waypoint routes", () => {
     it("says a pano between the ends needs Stop and turn, which the ends do not", () => {
         const points = [0, 1, 2, 3].map(i => Core.newPoint(50 + i / 1000, 6));
         points[1].pano = points[2].pano = true;
-        expect(Core.panoStopError(points, "stop")).toBeNull();
-        expect(Core.panoStopError(points, "pass")).toBe("A pano needs the aircraft to stop: choose Stop and turn under At the points (points 2, 3)");
-        expect(Core.panoStopError(points, "curve")).toMatch(/points 2, 3/);
+        expect(Core.stopError(points, "stop")).toBeNull();
+        expect(Core.stopError(points, "pass")).toBe("A pano needs the aircraft to stop: choose Stop and turn under At the points (points 2, 3)");
+        expect(Core.stopError(points, "curve")).toMatch(/points 2, 3/);
         points[1].pano = points[2].pano = false;
         points[0].pano = points[3].pano = true;
-        expect(Core.panoStopError(points, "pass")).toBeNull();
+        expect(Core.stopError(points, "pass")).toBeNull();
+        const shots = [0, 1, 2, 3].map(() => Core.newPoint(50, 6));
+        shots[1].shots = [{heading: 0, pitch: 0}];
+        expect(Core.stopError(shots, "pass")).toBe("A fixed-angle photo needs the aircraft to stop: choose Stop and turn under At the points (point 2)");
+        shots[2].pano = true;
+        expect(Core.stopError(shots, "curve")).toBe("A pano or a fixed-angle photo needs the aircraft to stop: choose Stop and turn under At the points (points 2, 3)");
+        expect(Core.stopError(shots, "stop")).toBeNull();
     });
 
     it("rejects a point's settings out of range", () => {
@@ -686,7 +710,7 @@ describe("waypoint routes", () => {
     it("builds the request body, with only the aircraft's lenses", () => {
         const body = Core.waypointRequestBody(two, Core.WAYPOINT_DEFAULTS, [50, 6], "m4e");
         expect(body).toMatchObject({route_type: "waypoint", model: "m4e", cameras: ["visable"], height: 50, takeoff_ref_point: null});
-        expect(body.points[0]).toEqual({lat: 50, lon: 6, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null, pano: false, video: null});
+        expect(body.points[0]).toEqual({lat: 50, lon: 6, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null, pano: false, video: null, shots: []});
         expect(body.takeoff_ellipsoidal_height).toBeUndefined();
     });
 
