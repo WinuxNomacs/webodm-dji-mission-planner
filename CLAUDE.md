@@ -24,6 +24,11 @@ committed: nothing true only on one machine. Keep it short; edit in place.
   `tests/__init__.py` points the lidar at a scratch folder and refuses builds and the GEOID18 download. `luxodm_import.py` reads LuxODM's
   route export (format `luxodm-routes`, version 1, written by LuxODM's `app/management/commands/export_routes.py`)
   and writes it with `routes.restore`; a change to the format changes both, with the version.
+- **DJI's own missions decide the format.** DJI's WPML reference reads from its docs repo
+  (`https://raw.githubusercontent.com/dji-sdk/Cloud-API-Doc/master/docs/en/60.api-reference/00.dji-wpml/`; the pages
+  on developer.dji.com do not render for a fetch) and predates the Matrice 4: for the M4 a Pilot 2 or FlightHub 2
+  sample settles it. A sample's `waylines.wpml` carries the app's own `distance` and `duration`: time a feature from
+  samples with and without it before asking the user.
 - **The aircraft are in `mission_planner/drones.json`** (`missions/drones.py` reads and checks it; the pages get it as
   `#mp-drones`): a model, its enums or cameras are changed there, not in the code.
 - **WebODM 4.0.0 and later only** (decided 2026-11-19; 3.3.2 dropped): Python 3.14, Django 5.2, DRF 3.18, numpy 2.5,
