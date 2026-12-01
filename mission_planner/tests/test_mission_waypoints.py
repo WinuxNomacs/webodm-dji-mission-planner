@@ -165,9 +165,6 @@ class TestWaypointPilot2Samples(SimpleTestCase):
             self.assertAlmostEqual(a, e, places=3)
 
     def test_missions_with_actions_the_planner_cannot_write_are_refused_with_the_points(self):
-        with self.assertRaisesRegex(KmzImportError, "The video starts at point 2: the planner records it from the first "
-                                                    "point to the last"):
-            read_kmz_route(sample("m4t-test-waypoint.kmz"), "x")
         with self.assertRaisesRegex(KmzImportError, r"actions the planner cannot write yet: orientedShoot \(point 1\)\."):
             read_kmz_route(sample("TestWaypointRoute.kmz"), "x")
 
@@ -380,6 +377,90 @@ class TestWaypointPano(SimpleTestCase):
         _, _, b = read_kmz_route(sample("m4t-wp-pano-wide.kmz"), "x")
         b["points"] = [dict(p, ground=200.0 + i) for i, p in enumerate(b["points"])]     # AGL: the grounds fetched
         TestWaypointRoundTrip.round_trip(self, b)
+
+
+def video_points(*marks):
+    """Four points with these video marks (None, "start" or "stop") from the first"""
+    points = square(4)
+    for p, mark in zip(points, marks):
+        if mark:
+            p["video"] = mark
+    return points
+
+
+def point_group(data, i, name="wpmz/waylines.wpml"):
+    return [a for a in actions(data, name) if a[0] == "reachPoint" and a[1] == i and a[2] == i][-1][3]
+
+
+class TestWaypointVideo(SimpleTestCase):
+    def test_starts_and_stops_alternate(self):
+        with self.assertRaisesRegex(ExportError, "Point 3 starts a video that is already recording"):
+            route(points=video_points(None, "start", "start"))
+        with self.assertRaisesRegex(ExportError, "Point 2 stops a video that is not recording"):
+            route(points=video_points(None, "stop"))
+        with self.assertRaisesRegex(ExportError, "Point 4 starts a video at the last point: nothing would be recorded"):
+            route(points=video_points(None, None, None, "start"))
+        points = video_points(None, "go")
+        with self.assertRaisesRegex(ExportError, "The video at point 2 must be Start, Stop or none"):
+            route(points=points)
+        with self.assertRaisesRegex(ExportError, r"The video is recorded from the first point to the last: a point "
+                                                 r"cannot start or stop one too \(point 2\)"):
+            route(points=video_points(None, "start"), video=True)
+
+    def test_a_start_and_a_stop_are_written_after_the_points_aim(self):
+        points = video_points(None, "start", "stop")
+        points[1].update(heading=30, pitch=-20, photo=True)
+        data = waypoints.build_kmz(route(points=points), now=NOW)
+        self.assertEqual(point_group(data, 1), ["rotateYaw", "gimbalRotate", "startRecord", "takePhoto"])
+        self.assertEqual(point_group(data, 2), ["stopRecord"])
+        self.assertEqual(point_group(data, 1, "wpmz/template.kml"), ["rotateYaw", "gimbalRotate", "startRecord", "takePhoto"])
+        start = re.search(r"startRecord</wpml:actionActuatorFunc>\s*<wpml:actionActuatorFuncParam>(.*?)</wpml:actionActuatorFuncParam>",
+                          files(data)["wpmz/waylines.wpml"].decode(), re.S).group(1)
+        self.assertEqual(re.findall(r"<wpml:(\w+)>([^<]*)", start),
+                         [("payloadPositionIndex", "0"), ("useGlobalPayloadLensIndex", "1"), ("payloadLensIndex", "visable,ir")])
+
+    def test_a_video_never_stopped_is_stopped_at_the_last_point(self):
+        data = waypoints.build_kmz(route(points=video_points(None, "start")), now=NOW)
+        self.assertEqual(point_group(data, 3), ["stopRecord"])
+        s = route(points=video_points(None, "start"))
+        self.assertEqual(waypoints.video_segments(s), [(1, 3)])
+
+    def test_a_point_that_starts_or_stops_a_video_takes_the_time_of_a_stop(self):
+        plain = waypoints.plan(route(points=square(4), turn_mode="pass")).duration
+        video = waypoints.plan(route(points=video_points(None, "start", "stop"), turn_mode="pass")).duration
+        self.assertAlmostEqual(video - plain, 2 * waypoints.POINT_TIME, places=6)
+
+    def test_a_pano_while_recording_is_warned_about(self):
+        points = video_points(None, "start", None, "stop")
+        points[2]["pano"] = True
+        warnings = waypoints.mission_warnings(route(points=points))
+        self.assertIn("A pano at point 3 is taken while recording: the video may pause for it", warnings)
+        points[2]["pano"] = False
+        points[3]["pano"] = True        # the stop comes first at its point
+        self.assertFalse([w for w in waypoints.mission_warnings(route(points=points)) if "pano" in w])
+
+    def test_dji_fly_records_no_video_at_points(self):
+        from ..missions import djifly
+        s = route(points=video_points(None, "start", "stop"), model="mini4pro", cameras=["visable"])
+        with self.assertRaisesRegex(ExportError, "DJI Fly ignores video"):
+            djifly.check("waypoint", s)
+
+    def test_pilot_2s_repeated_starts_import_as_the_routes_video(self):
+        _, settings, b = read_kmz_route(sample("m4t-test-waypoint.kmz"), "x")
+        self.assertEqual((b["video"], settings["video"]), (True, "true"))
+        self.assertFalse(any(p.get("video") for p in b["points"]))
+
+    def test_starts_and_stops_at_points_export_and_import_again_unchanged(self):
+        for marks in ((None, "start", "stop"), (None, "start"), ("start", "stop", "start", "stop"), ("start", None, "stop")):
+            with self.subTest(marks=marks):
+                again = TestWaypointRoundTrip.round_trip(self, body(points=video_points(*marks)))
+                self.assertFalse(again["video"])
+        # first to last: read back as the route's video, which then exports and imports unchanged
+        data = waypoints.build_kmz(route(points=video_points("start", None, None, "stop")), now=NOW)
+        _, _, again = read_kmz_route(data, "x")
+        self.assertTrue(again["video"])
+        self.assertFalse(any(p.get("video") for p in again["points"]))
+        TestWaypointRoundTrip.round_trip(self, again)
 
 
 class TestWaypointRoundTrip(SimpleTestCase):

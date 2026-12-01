@@ -27,7 +27,8 @@
     // The selected point's fields; height is a length, the rest degrees, seconds and a switch
     var POINT_FIELDS = {
         height: {id: "mp-point-height", unit: "length"}, heading: {id: "mp-point-heading"}, pitch: {id: "mp-point-pitch"},
-        hover: {id: "mp-point-hover"}, photo: {id: "mp-point-photo", checkbox: true}, pano: {id: "mp-point-pano", checkbox: true}
+        hover: {id: "mp-point-hover"}, photo: {id: "mp-point-photo", checkbox: true}, pano: {id: "mp-point-pano", checkbox: true},
+        video: {id: "mp-point-video"}
     };
 
     // A POI route's shape (settings.shape, without the drawn outline, which the planner keeps): the kind buttons have
@@ -143,6 +144,7 @@
             setText("mp-point-height-label", "Height (" + lengthUnit + ", empty: the route's)");
             el("mp-safe-row").hidden = el("mp-takeoff-mode").value !== "safe";
             el("mp-point-heading-row").hidden = el("mp-heading-mode").value !== "manually";
+            el("mp-point-video-row").hidden = el("mp-video").checked;     // the route-wide video has no starts and stops
             el("mp-poi-row").hidden = el("mp-heading-mode").value !== "towardPOI";
             var intervalMode = el("mp-interval-mode").value;
             el("mp-interval-row").hidden = intervalMode === "";
@@ -167,12 +169,13 @@
             refresh();
         }
 
-        // The selected point, in metric like read(): {height, heading, pitch, hover: text, photo, pano: "true"/"false"}
+        // The selected point, in metric like read(): {height, heading, pitch, hover: text, photo, pano: "true"/"false", video: ""/"start"/"stop"}
         function readPoint() { return readFields(POINT_FIELDS); }
 
         function writePoint(point) {
             writeFields(POINT_FIELDS, {height: point.height, heading: point.heading, pitch: point.pitch,
-                                       hover: point.hover ? point.hover : "", photo: point.photo, pano: !!point.pano});
+                                       hover: point.hover ? point.hover : "", photo: point.photo, pano: !!point.pano,
+                                       video: point.video || ""});
         }
 
         // Switches the unit the lengths and speeds are shown in; the metric values in the form stay the same

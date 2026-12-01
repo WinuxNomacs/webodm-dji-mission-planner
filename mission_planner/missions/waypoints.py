@@ -7,7 +7,8 @@ waypoint missions exported by Pilot 2 (tests/fixtures/dji-kmz: m4e-test-waypoint
 TestWaypointRoute.kmz; a Toward-POI route, the curve, video and interval photos from m4t-test-poi-waypoint.kmz).
 What the two files share with an area mission (missionConfig, the payload) comes from missions/wpml.py.
 
-Only these actions are written: rotateYaw, gimbalRotate (pitch only), hover, panoShot (a 360 pano on the wide camera,
+Only these actions are written: rotateYaw, gimbalRotate (pitch only), startRecord / stopRecord (Pilot 2's place, after
+the aim: m4t-test-waypoint.kmz), hover, panoShot (a 360 pano on the wide camera,
 as in the user's samples m4t-wp-pano-wide.kmz and Pilot 2's TestWaypointRoute.kmz) and takePhoto at points;
 startRecord / stopRecord and interval photos over the whole route; gimbalEvenlyRotate between points for a steady
 gimbal.
@@ -52,13 +53,14 @@ PANO_TIME = 50.0
 # (62.8 s for 6 such points) needs beyond the legs and the two stops
 CURVE_TIME = 1.44
 
-Point = namedtuple("Point", "lat lon height heading pitch photo hover ground pano")
+Point = namedtuple("Point", "lat lon height heading pitch photo hover ground pano video")
 # height: meters, in the route's height mode, or None for the route's height
 # heading: the aircraft's heading at the point (degrees from north, -180 to 180), or None to leave it
 # pitch: the gimbal's pitch from there on (degrees, -90 straight down), or None to leave it
 # photo: take a photo at the point; hover: seconds to hover there (0 for none)
 # ground: WGS84-ellipsoidal ground height under the point (missions/elevation.py), for AGL; None until fetched
 # pano: take a 360 pano at the point (the wide camera); the aircraft must stop there (check_stops)
+# video: None, "start" or "stop" a video there (alternating; one still recording stops at the last point)
 
 Settings = namedtuple("Settings", "points cameras height_mode height speed gimbal_pitch heading_mode turn_mode "
                                   "takeoff_mode finish_action exit_on_rc_lost takeoff_security_height takeoff_ref_point "
@@ -77,7 +79,7 @@ def check_height(value, height_mode, label):
 
 
 def point(n, lat, lon, height=None, heading=None, pitch=None, photo=False, hover=0, ground=None, pano=False,
-          height_mode="alt"):
+          video=None, height_mode="alt"):
     """A Point, checked; n is its number for the messages (from 1)"""
     if not (is_number(lat) and -90 <= lat <= 90 and is_number(lon) and -180 <= lon <= 180):
         raise ExportError("Point %d is not a latitude and longitude" % n)
@@ -89,6 +91,8 @@ def point(n, lat, lon, height=None, heading=None, pitch=None, photo=False, hover
         raise ExportError("The gimbal pitch of point %d must be between %g and %g degrees" % (n, MIN_PITCH, MAX_PITCH))
     if not isinstance(photo, bool):
         raise ExportError("The photo at point %d must be on or off" % n)
+    if video not in (None, "start", "stop"):
+        raise ExportError("The video at point %d must be Start, Stop or none" % n)
     if not isinstance(pano, bool):
         raise ExportError("The pano at point %d must be on or off" % n)
     if not (is_number(hover) and 0 <= hover <= MAX_HOVER):
@@ -98,7 +102,7 @@ def point(n, lat, lon, height=None, heading=None, pitch=None, photo=False, hover
     return Point(lat=float(lat), lon=float(lon), height=None if height is None else float(height),
                  heading=None if heading is None else round(signed_degrees(float(heading)), 9),
                  pitch=None if pitch is None else float(pitch), photo=photo, hover=float(hover),
-                 ground=None if ground is None else float(ground), pano=pano)
+                 ground=None if ground is None else float(ground), pano=pano, video=video)
 
 
 def settings(points, cameras, height=50.0, height_mode="alt", speed=5.0, gimbal_pitch=None,
@@ -110,7 +114,8 @@ def settings(points, cameras, height=50.0, height_mode="alt", speed=5.0, gimbal_
     """
     The settings of the route, checked.
 
-    :param points: [{lat, lon, height?, heading?, pitch?, photo?, hover?, ground?, pano?}, ...] in flying order (see Point)
+    :param points: [{lat, lon, height?, heading?, pitch?, photo?, hover?, ground?, pano?, video?}, ...] in flying order
+        (see Point)
     :param cameras: [Camera, ...], all of them cameras of the model (cameras.CAMERAS_BY_MODEL)
     :param height: the height of the points that have none of their own, in the height mode
     :param height_mode: "alt": above the takeoff point; "asl": above sea level (needs takeoff_ref_point and
@@ -119,7 +124,7 @@ def settings(points, cameras, height=50.0, height_mode="alt", speed=5.0, gimbal_
     :param heading_mode: "followWayline" (the aircraft faces where it flies) or "manually" (it keeps its heading)
     :param turn_mode: "stop", "pass" or "curve" (see TURN_MODES)
     :param poi: (lat, lon) the aircraft faces on a "towardPOI" route (kept only there)
-    :param video: record a video from the first point to the last
+    :param video: record a video from the first point to the last (then no point starts or stops one)
     :param photo_interval_mode: None, or photos every photo_interval meters ("distance") or seconds ("time") from
         the first point to the last
     :param takeoff_ref_point: (lat, lon, altitude above sea level) of the takeoff point, if known
@@ -177,6 +182,7 @@ def settings(points, cameras, height=50.0, height_mode="alt", speed=5.0, gimbal_
         if "lat" not in p or "lon" not in p:
             raise ExportError("Point %d is not a latitude and longitude" % n)
         checked.append(point(n, height_mode=height_mode, **p))
+    check_video(checked, video)
     if heading_mode == "towardPOI":
         turning = [n for n, p in enumerate(checked, start=1) if p.heading is not None]
         if turning:
@@ -196,6 +202,46 @@ def settings(points, cameras, height=50.0, height_mode="alt", speed=5.0, gimbal_
                     avoid_limit_area=avoid_limit_area, model=model, poi=poi, video=video,
                     photo_interval_mode=photo_interval_mode,
                     photo_interval=None if photo_interval is None else float(photo_interval))
+
+
+def check_video(points, route_video):
+    """The points' starts and stops alternate, and the route-wide video has none"""
+    marked = [n for n, p in enumerate(points, start=1) if p.video]
+    if route_video and marked:
+        raise ExportError("The video is recorded from the first point to the last: a point cannot start or stop one "
+                          "too (%s)" % points_text(marked))
+    recording = False
+    for n, p in enumerate(points, start=1):
+        if p.video == "start":
+            if recording:
+                raise ExportError("Point %d starts a video that is already recording" % n)
+            if n == len(points):
+                raise ExportError("Point %d starts a video at the last point: nothing would be recorded" % n)
+            recording = True
+        elif p.video == "stop":
+            if not recording:
+                raise ExportError("Point %d stops a video that is not recording" % n)
+            recording = False
+
+
+def video_segments(s):
+    """The recordings started and stopped at points: [(start index, stop index)], one still recording at the last
+    point stopped there"""
+    segments, start = [], None
+    for i, p in enumerate(s.points):
+        if p.video == "start":
+            start = i
+        elif p.video == "stop":
+            segments.append((start, i))
+            start = None
+    if start is not None:
+        segments.append((start, len(s.points) - 1))
+    return segments
+
+
+def stops_video_at_end(s, i):
+    """Whether point i is the last and a recording started at a point is still on there"""
+    return i == len(s.points) - 1 and any(end == i for _, end in video_segments(s)) and s.points[i].video != "stop"
 
 
 def points_text(numbers):
@@ -291,7 +337,8 @@ def stops(s, i):
 
 def has_actions(s, i, pitch):
     p = s.points[i]
-    return p.heading is not None or pitch is not None or p.hover > 0 or p.photo or p.pano
+    return (p.heading is not None or pitch is not None or p.hover > 0 or p.photo or p.pano or p.video is not None
+            or stops_video_at_end(s, i))
 
 
 def check_stops(s):
@@ -418,6 +465,15 @@ def point_actions(placemark, s, i, pitch, flown, ids):
         action_id += 1
     if pitch is not None:
         gimbal_rotate(group, action_id, pitch)
+        action_id += 1
+    if p.video == "start":
+        record = {"payloadPositionIndex": 0, "useGlobalPayloadLensIndex": 1}
+        if flown:
+            record["payloadLensIndex"] = lens_index(s)
+        simple_action(group, action_id, "startRecord", **record)
+        action_id += 1
+    elif p.video == "stop" or stops_video_at_end(s, i):
+        simple_action(group, action_id, "stopRecord", payloadPositionIndex=0)
         action_id += 1
     if p.hover > 0:
         simple_action(group, action_id, "hover", hoverTime=p.hover)
@@ -599,6 +655,10 @@ def mission_warnings(s):
     if pilot2_form(s):
         warnings.append("The route is flown on GPS positioning, without RTK: the aircraft can be a meter or more from "
                         "the points, and its height off by more; keep a margin from what it circles")
+    for start, end in video_segments(s):
+        for n in range(start + 1, end + 1):     # at its stop point the video stops before the pano
+            if s.points[n - 1].pano and n - 1 < end:
+                warnings.append("A pano at point %d is taken while recording: the video may pause for it" % n)
     if s.rth_height < highest + 10:
         warnings.append("The return height (%g m) is not well above the flight height (%g m)" % (s.rth_height, highest))
     return warnings

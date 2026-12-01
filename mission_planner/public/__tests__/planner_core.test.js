@@ -612,15 +612,33 @@ describe("waypoint routes", () => {
 
     it("reads a point's settings, blank meaning the route's", () => {
         expect(Core.parsePointForm({height: "", heading: "", pitch: "", hover: "", photo: false}, "alt"))
-            .toEqual({ok: true, errors: {}, values: {height: null, heading: null, pitch: null, hover: 0, photo: false, pano: false}});
-        expect(Core.parsePointForm({height: "30", heading: "270", pitch: "-45", hover: "5", photo: true, pano: "true"}, "alt").values)
-            .toEqual({height: 30, heading: -90, pitch: -45, hover: 5, photo: true, pano: true});
+            .toEqual({ok: true, errors: {}, values: {height: null, heading: null, pitch: null, hover: 0, photo: false, pano: false, video: null}});
+        expect(Core.parsePointForm({height: "30", heading: "270", pitch: "-45", hover: "5", photo: true, pano: "true", video: "start"}, "alt").values)
+            .toEqual({height: 30, heading: -90, pitch: -45, hover: 5, photo: true, pano: true, video: "start"});
     });
 
     it("starts a new point without a pano, and sends a point's pano to the server", () => {
         expect(Core.newPoint(50, 6).pano).toBe(false);
         const points = [Core.newPoint(50, 6), Object.assign(Core.newPoint(50.001, 6.001), {pano: true})];
         expect(Core.waypointRequestBody(points, Core.WAYPOINT_DEFAULTS, [50, 6], "m4t").points.map(p => p.pano)).toEqual([false, true]);
+    });
+
+    it("finds the recorded legs between starts and stops, a video never stopped running to the last point", () => {
+        const points = marks => marks.map((m, i) => Object.assign(Core.newPoint(50 + i / 1000, 6), {video: m}));
+        expect(Core.videoSegments(points([null, "start", null, "stop", null]), false)).toEqual({segments: [[1, 3]], error: null});
+        expect(Core.videoSegments(points([null, "start", null]), false)).toEqual({segments: [[1, 2]], error: null});
+        expect(Core.videoSegments(points([null, null, null]), true)).toEqual({segments: [[0, 2]], error: null});
+        expect(Core.videoSegments(points([null, null]), false)).toEqual({segments: [], error: null});
+    });
+
+    it("says where starts and stops do not alternate, as the server does", () => {
+        const points = marks => marks.map((m, i) => Object.assign(Core.newPoint(50 + i / 1000, 6), {video: m}));
+        expect(Core.videoSegments(points([null, "start", "start", null]), false).error).toBe("Point 3 starts a video that is already recording");
+        expect(Core.videoSegments(points([null, "stop", null]), false).error).toBe("Point 2 stops a video that is not recording");
+        expect(Core.videoSegments(points([null, null, "start"]), false).error).toBe("Point 3 starts a video at the last point: nothing would be recorded");
+        expect(Core.videoSegments(points([null, "start", null]), true).error).toMatch(/recorded from the first point to the last/);
+        const body = Core.waypointRequestBody(points([null, "start", "stop"]), Core.WAYPOINT_DEFAULTS, [50, 6], "m4t");
+        expect(body.points.map(p => p.video)).toEqual([null, "start", "stop"]);
     });
 
     it("says a pano between the ends needs Stop and turn, which the ends do not", () => {
@@ -668,7 +686,7 @@ describe("waypoint routes", () => {
     it("builds the request body, with only the aircraft's lenses", () => {
         const body = Core.waypointRequestBody(two, Core.WAYPOINT_DEFAULTS, [50, 6], "m4e");
         expect(body).toMatchObject({route_type: "waypoint", model: "m4e", cameras: ["visable"], height: 50, takeoff_ref_point: null});
-        expect(body.points[0]).toEqual({lat: 50, lon: 6, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null, pano: false});
+        expect(body.points[0]).toEqual({lat: 50, lon: 6, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null, pano: false, video: null});
         expect(body.takeoff_ellipsoidal_height).toBeUndefined();
     });
 

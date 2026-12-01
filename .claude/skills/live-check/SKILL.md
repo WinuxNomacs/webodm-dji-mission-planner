@@ -129,6 +129,11 @@ and read the page's console messages. A KMZ is uploaded with `setInputFiles` on 
   route given by id, then Relief off by default, on in 3D (its layer under the hillshade, the photo at 45%, the shading
   "igor"), another basemap and the lidar off and on while it is on, gone in 2D, remembered after a reload, and the
   waypoint editor; screenshots. Deletes its routes and leaves Relief off. `perf_3d_check.js` with `MP_RELIEF=1` times it.
+- Video at points (Phase 33): `video_check.js` (beside this file; how to run it in its first lines): an ALT waypoint
+  route at the pano samples' place (its ground read from AWS's tiles), Start on point 2 and Stop on point 4 (the
+  marks, the teal legs counted on the map's canvas, the KMZ's groups), a second Start refused with Download off, the
+  route-wide video clearing the marks and hiding the field, a Start alone stopped at the last point, the saved points.
+  Deletes its route.
 - The 360 pano (Phase 32): `pano_check.js` (beside this file; how to run it in its first lines): an ALT waypoint route
   at the pano samples' (moved) place, the tick on point 2 (its marker, the summary bar and table), the KMZ's group,
   "Fly through" blocking Download with the message (KML and Save still work), the saved point, and no tick for a DJI

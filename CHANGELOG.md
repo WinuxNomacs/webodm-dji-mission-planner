@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Video started and stopped at any waypoint (Pilot 2 drones): the point panel's Video: Start / Stop, alternating, when
+  "Record video from the first point to the last" is unticked (ticking it clears them); a video never stopped stops at
+  the last point. The recorded legs show as a teal band on the map, the Start and Stop points with a red mark. Pilot
+  2's missions with video at points now import (its repeated starts while recording are dropped).
 - 360 pano at a waypoint (Pilot 2 drones): a "360 pano" tick in the point panel, written as Pilot 2 and FlightHub 2
   write it (the wide camera, after the turn and tilt; a photo at the same point is aimed again after it), counted in
   the summary and the flight time (50 s). It needs "Stop and turn" at the points, except at the first and last.

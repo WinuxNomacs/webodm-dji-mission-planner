@@ -96,6 +96,9 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
     the wide camera, written as Pilot 2 and FlightHub 2 write it (about 50 s each, counted in the flight time). A pano
     needs the aircraft to stop at its point: with "Fly through" or "Smooth curve" the KMZ cannot be downloaded until
     "Stop and turn" is chosen (a pano at the first or last point is fine, as the aircraft stops there anyway).
+    Video is recorded from the first point to the last (Over the route), or, with that unticked, started and stopped
+    at points (the point panel's Video: Start / Stop, alternating; a video never stopped stops at the last point). The
+    recorded legs show as a teal band under the route's line, and the Start and Stop points carry a small red mark.
   - **Slope**: a steep face (an embankment, a dam, a quarry wall) mapped square-on in level lines.
   - **Geometric**: a building or other block mapped all round in level loops, its roof too.
 - **Heights:** above the takeoff point, above sea level, or above the ground (the aircraft follows the terrain,

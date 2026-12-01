@@ -725,11 +725,12 @@ def read_route_group(group, trigger, n, last, route):
 
 
 def read_point_actions(placemark, n, last, route):
-    """(heading, pitch, photo, hover, pano) of the actions at a waypoint; n is its number for the messages (from 1),
-    last the number of the last point. The groups of the whole route (the video, interval photos) are noted in route.
-    The aim Pilot 2 writes again after a pano is the point's aim: the same values."""
+    """(heading, pitch, photo, hover, pano, video) of the actions at a waypoint, video its starts and stops in order;
+    n is its number for the messages (from 1), last the number of the last point. The groups of the whole route
+    (interval photos, easing the gimbal) are noted in route. The aim Pilot 2 writes again after a pano is the point's
+    aim: the same values."""
     heading = pitch = None
-    photo, hover, pano = False, 0.0, False
+    photo, hover, pano, video = False, 0.0, False, []
     for group in placemark.findall(wpml.q("actionGroup")):
         trigger = text(find(group, "actionTrigger"), "actionTriggerType")
         if read_route_group(group, trigger, n, last, route):
@@ -762,11 +763,25 @@ def read_point_actions(placemark, n, last, route):
                                          "wide camera only" % (n, text(param, "payloadLensIndex")))
                 pano = True
             elif func in ("startRecord", "stopRecord"):
-                if n != (1 if func == "startRecord" else last):
-                    raise KmzImportError("The video %s at point %d: the planner records it from the first point to "
-                                         "the last" % ("starts" if func == "startRecord" else "stops", n))
-                route[func] = True
-    return heading, pitch, photo, hover, pano
+                video.append("start" if func == "startRecord" else "stop")
+    return heading, pitch, photo, hover, pano, video
+
+
+def read_video(events, points):
+    """The points' starts and stops from each point's in order (Pilot 2 writes a start again while recording: dropped,
+    as a stop with nothing recording is); a recording from the first point to the last is the route's video"""
+    recording = False
+    for point, at in zip(points, events):
+        for event in at:
+            if (event == "start") != recording:
+                point["video"] = None if point.get("video") and point["video"] != event else event
+                recording = not recording
+    marks = [p.get("video") for p in points]
+    if marks[0] == "start" and marks[-1] == "stop" and sum(1 for m in marks if m) == 2:
+        for p in points:
+            p["video"] = None
+        return True
+    return False
 
 
 def read_waypoint_route(config, folder, name):
@@ -823,7 +838,7 @@ def read_waypoint_route(config, folder, name):
     model, lenses = read_aircraft(config, names)
     transitional_speed, takeoff_mode, finish_action, exit_on_rc_lost = read_mission_actions(config)
 
-    points, route = [], {}
+    points, route, video_events = [], {}, []
     gimbal_pitch = pitch_in_effect = None
     for n, placemark in enumerate(placemarks, start=1):
         coordinates = placemark.find(wpml.k("Point") + "/" + wpml.k("coordinates"))
@@ -844,7 +859,8 @@ def read_waypoint_route(config, folder, name):
         if heading_mode == "towardPOI" and read_poi(find(placemark, "waypointHeadingParam"), n) != poi:
             raise KmzImportError("Point %d faces a POI of its own: the planner has one for the whole route" % n)
 
-        heading, pitch, photo, hover, pano = read_point_actions(placemark, n, len(placemarks), route)
+        heading, pitch, photo, hover, pano, video = read_point_actions(placemark, n, len(placemarks), route)
+        video_events.append(video)
         if pitch is None and pitch_mode == "usePointSetting":
             # Pilot 2 writes 0 for the points whose pitch was not set
             pitch = number(placemark, "gimbalPitchAngle", 0.0) or None
@@ -861,6 +877,7 @@ def read_waypoint_route(config, folder, name):
             "lat": round(lat, 9), "lon": round(lon, 9),
             "height": None if is_on(placemark, "useGlobalHeight") else number(placemark, "height"),
             "heading": heading, "pitch": pitch, "photo": photo, "hover": hover, "ground": None, "pano": pano,
+            "video": None,
         })
 
     takeoff, takeoff_altitude, ellipsoidal = None, None, None
@@ -879,10 +896,7 @@ def read_waypoint_route(config, folder, name):
     elif height_mode == "asl":
         raise KmzImportError("The mission's heights are above sea level but it has no takeoff point")
 
-    if route.get("startRecord") != route.get("stopRecord"):
-        raise KmzImportError("The video %s: the planner records it from the first point to the last" % (
-            "never stops" if route.get("startRecord") else "stops without starting"))
-    video = bool(route.get("startRecord"))
+    video = read_video(video_events, points)
     interval_mode, interval = route.get("photo_interval_mode"), route.get("photo_interval")
 
     name = route_title(name)

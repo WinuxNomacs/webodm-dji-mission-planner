@@ -19,7 +19,7 @@
         groundStatus: document.getElementById("mp-ground-status"), fetchGrounds: document.getElementById("mp-fetch-grounds")
     };
 
-    // points: [{lat, lon, height, heading, pitch, photo, hover, ground, pano}] (see Core.newPoint); selected: the index of the
+    // points: [{lat, lon, height, heading, pitch, photo, hover, ground, pano, video}] (see Core.newPoint); selected: the index of the
     // point in the panel, or null; poi: [lat, lon] the aircraft faces on a Toward POI route, or null. A POI route
     // (settings.shape) also has its subject's drawn outline ([[lon, lat], ...]), whether its points were edited by hand
     // since they were made, the outline being drawn (or null) and the shape the points were last made from
@@ -119,10 +119,22 @@
 
     function firstError(errors) { return Object.keys(errors).map(function (k) { return errors[k]; })[0]; }
 
+    // The legs a video is recorded on, over the route's line (straight between the points)
+    function showVideo(segments) {
+        var source = map.getSource("mp-video");
+        if (!source) return;
+        source.setData({type: "FeatureCollection", features: segments.map(function (s) {
+            return {type: "Feature", properties: {}, geometry: {type: "LineString", coordinates: state.points.slice(s[0], s[1] + 1).map(function (p) { return [p.lon, p.lat]; })}};
+        })});
+    }
+
     function plan() {
         ensurePoi();
         var values = form.read(), parsed = Core.parseWaypointForm(values);
+        var video = Core.videoSegments(state.points, values.video === "true" || values.video === true);
+        showVideo(video.segments);
         if (!parsed.ok) { clearResults(firstError(parsed.errors)); return; }
+        if (video.error) { clearResults(video.error); return; }
         var problem = Core.pointsError(state.points, parsed.values.height_mode);
         if (problem) { clearResults(problem); return; }
         var body = Core.waypointRequestBody(state.points, values, state.takeoff, routeModel, state.poi);
@@ -415,7 +427,8 @@
         markers.forEach(function (m) { m.remove(); });
         markers = state.points.map(function (p, i) {
             var div = document.createElement("div");
-            div.className = "mp-wp-marker" + (i === state.selected ? " selected" : "") + (p.photo ? " photo" : "") + (p.pano ? " pano" : "");
+            div.className = "mp-wp-marker" + (i === state.selected ? " selected" : "") + (p.photo ? " photo" : "") + (p.pano ? " pano" : "") +
+                (p.video ? " video-" + p.video : "");
             div.textContent = String(i + 1);
             div.title = "Point " + (i + 1) + (p.photo ? " (photo)" : "") + (p.pano ? " (360 pano)" : "");
             var label = document.createElement("span");
@@ -493,6 +506,8 @@
         pointsEdited();
         markers[state.selected].getElement().classList.toggle("photo", parsed.values.photo);
         markers[state.selected].getElement().classList.toggle("pano", parsed.values.pano);
+        markers[state.selected].getElement().classList.toggle("video-start", parsed.values.video === "start");
+        markers[state.selected].getElement().classList.toggle("video-stop", parsed.values.video === "stop");
         setDirty(true);
         schedulePlan();
         updateGimbal();
@@ -1155,11 +1170,14 @@
 
         map.addSource("mp-path", {type: "geojson", data: EMPTY});
         map.addSource("mp-lines", {type: "geojson", data: EMPTY});
+        map.addSource("mp-video", {type: "geojson", data: EMPTY});
         map.addSource("mp-takeoff", {type: "geojson", data: EMPTY});
         map.addSource("mp-shape", {type: "geojson", data: EMPTY});
         map.addLayer({id: "mp-shape-fill", type: "fill", source: "mp-shape", paint: {"fill-color": "#ff9800", "fill-opacity": 0.2}});
         map.addLayer({id: "mp-shape", type: "line", source: "mp-shape", paint: {"line-color": "#ff9800", "line-width": 2}});
         map.addLayer({id: "mp-path", type: "line", source: "mp-path", paint: {"line-color": "#555", "line-width": 1.5, "line-dasharray": [2, 2]}});
+        // the recorded legs: a teal band under the route's line (red is the collision check's), on the ground in 3D too
+        map.addLayer({id: "mp-video", type: "line", source: "mp-video", paint: {"line-color": "#00897b", "line-width": 9, "line-opacity": 0.55}});
         map.addLayer({id: "mp-lines", type: "line", source: "mp-lines", paint: {"line-color": "#1e88e5", "line-width": 2}});
         map.addLayer({id: "mp-takeoff", type: "circle", source: "mp-takeoff", paint: {"circle-radius": 7, "circle-color": "#43a047", "circle-stroke-color": "#fff", "circle-stroke-width": 2}});
         route3d = window.MissionPlannerRoute3d.createRoute3d({maplibregl: maplibregl, map: map, id: "mp-route-3d", before: "mp-takeoff",
@@ -1185,6 +1203,16 @@
         schedulePlan();
     }
 
+    // Ticking the route-wide video clears the points' starts and stops (it records from the first point to the last)
+    document.getElementById("mp-video").addEventListener("change", function (e) {
+        if (!e.target.checked || !state.points.some(function (p) { return p.video; })) return;
+        state.points = state.points.map(function (p) { return p.video ? Object.assign({}, p, {video: null}) : p; });
+        showPoints();
+        if (state.selected !== null) form.writePoint(state.points[state.selected]);
+        pointsEdited();
+        setDirty(true);
+        schedulePlan();
+    });
     els.download.addEventListener("click", download);
     els.downloadKml.addEventListener("click", downloadKml);
 
