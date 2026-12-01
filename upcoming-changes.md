@@ -1430,7 +1430,8 @@ interval; the thermal camera alone (`{"cameras": ["ir"], "value": 2}`) for the m
 - Oblique passes keep the planner's own spacing for the tilted view (`planning.plan_oblique_survey`), in time as in
   distance: FlightHub and Pilot 2 space and time them as straight-down passes (5.1167 m in all five passes of
   `testkmz-oblique-alt.kmz`; 0.977 s in all five of `m4t-timed-oblique.kmz`), so the planner's oblique passes take
-  fewer photos than theirs (2.09 s against 0.98 s for the user's route). A choice to revisit for both modes together.
+  fewer photos than theirs (2.09 s against 0.98 s for the user's route). Not a concern (the user, 2026-11-30): Pilot 2
+  works the timing out again when it loads the route.
 - DJI Fly has no photo mode (its photos are per point): the editors hide it and the export refuses "time".
 - The editors round the height and the offset as typed numbers (29.29 and 8.81 for the user's 29.291279 and
   8.808719): the flown height is the same within 0.01 mm (38.1 against 38.099998781).
