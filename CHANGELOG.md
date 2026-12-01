@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The lidar surface leaves out the lidar's noise points (low and high noise), as it was meant to: its filter kept
+  them (PDAL ORs negated ranges). High noise (birds, wires, spikes) could show as false collisions and lift AGL routes
+  over the lidar terrain. Each lidar surface is built again once.
 - Timed photos in area routes: Advanced settings > Photo mode > "Timed interval shot" takes a photo every so many
   seconds, the seconds worked out from the photo spacing and the speed (shown under Photo mode and in the summary), as
   FlightHub 2 does. Pilot 2 and FlightHub 2 area missions with timed photos now import. Linear, slope and geometric
