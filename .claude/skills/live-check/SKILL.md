@@ -145,7 +145,8 @@ and read the page's console messages. A KMZ is uploaded with `setInputFiles` on 
   where the lidar is built), the view opened by the route's pitch button, its line and the footprint on the map, the
   wheel from -45 to 0, past the horizon and to -90 with Shift (the route's field follows and flashes), the pane's map
   laid out at 4x, the wheel on point 3 changing the route's pitch it holds, then point 3's own once typed, and on point
-  4 point 3's (held), the saved settings, closed by its X; screenshots of the pane at each pitch.
+  4 point 3's (held), a drag along the route (tilts only) and set per point (turns point 4: its Heading field), the
+  saved settings, closed by its X; screenshots of the pane at each pitch.
   Deletes its routes.
 - The browser console has no new errors, nor `dev/webodm.sh logs webapp`.
 

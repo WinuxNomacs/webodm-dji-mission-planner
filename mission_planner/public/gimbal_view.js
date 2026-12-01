@@ -75,6 +75,30 @@
         return {heading: along === null ? 0 : along, set: mode === "followWayline" && along !== null};
     }
 
+    // The heading a sideways drag in the view changes at point i: set per point, the last point's at or before it that
+    // sets one (`from`), else the shown point's own (`set` false); along the route and toward the POI none (the aircraft
+    // is not turned by hand there). {mode, from (index or null), set}
+    function turnAt(points, i, mode) {
+        if (mode !== "manually" || !points[i]) return {mode: mode, from: null, set: false};
+        for (var k = i; k >= 0; k--) {
+            if (isNumber(points[k].heading)) return {mode: mode, from: k, set: true};
+        }
+        return {mode: mode, from: i, set: false};
+    }
+
+    function tenth(v) { return Math.round(v * 10) / 10; }
+    function signedDegrees(d) { d = ((d % 360) + 360) % 360; return d > 180 ? d - 360 : d; }
+
+    // The aim after a drag of dx, dy pixels from where it was pressed ({pitch, heading}), the view `size` pixels across
+    // `fov` degrees: grabbing the scene, so dragged up the camera tilts down and dragged left it turns right. A tenth of
+    // a degree; the pitch in the gimbal's range (one not set yet starts straight down), the heading from -180 to 180
+    // (null stays null: the heading is not turned).
+    function dragAim(start, dx, dy, fov, size) {
+        var deg = fov / size, pitch = isNumber(start.pitch) ? start.pitch : MIN_PITCH;
+        return {pitch: clampPitch(tenth(pitch + dy * deg)),
+                heading: isNumber(start.heading) ? tenth(signedDegrees(start.heading - dx * deg)) : null};
+    }
+
     // The gimbal's pitch at point i and the setting it comes from, which the wheel changes: the last point at or before
     // it that sets its own (`from`, its index), else the route's Gimbal pitch (held from the first point on).
     // {pitch (null where none is set yet), target: "point" | "route", from (the point's index, or null)}
@@ -162,8 +186,16 @@
 
     // The pane's line naming the setting the pitch comes from (pitchAt's), which the wheel changes
     function sourceText(pitch) {
-        if (pitch.target === "point") return "From point " + (pitch.from + 1) + "'s own pitch: scrolling changes it";
-        return isNumber(pitch.pitch) ? "From the route's Gimbal pitch: scrolling changes it" : "Not set: scrolling sets the route's Gimbal pitch";
+        if (pitch.target === "point") return "Pitch from point " + (pitch.from + 1) + "'s own";
+        return isNumber(pitch.pitch) ? "Pitch from the route's Gimbal pitch" : "Pitch not set: the view sets the route's Gimbal pitch";
+    }
+
+    // The pane's line naming the heading a sideways drag changes (turnAt's), or how to turn where it does not
+    function turnText(turn) {
+        if (turn.mode === "towardPOI") return "Heading toward the POI: move its marker to turn";
+        if (turn.mode !== "manually" || turn.from === null) return "Heading along the route: to turn, set Heading to Set per point";
+        return turn.set ? "Heading from point " + (turn.from + 1) + "'s own: drag sideways to turn"
+                        : "Heading not set: dragging sideways sets point " + (turn.from + 1) + "'s";
     }
 
     // The dial: a quarter and a bit of a circle from +35 (up) to -90 (straight down), the gimbal a line from its pivot
@@ -179,12 +211,13 @@
     //        demSource() (the 3D view's elevation source spec), copied: [source ids of the editor's map to show, in order],
     //        route3d(paneMap, onFrame) -> a route_3d instance on the pane's map (the route in the air, without its discs:
     //        the overlay numbers the points) or null, air() -> {air, takeoff},
-    //        onPitch(pitch, target, from) (the wheel set a pitch: pitchAt's target and from), onToggle(open), before (the editor map's layer the footprint goes under)}
+    //        onPitch(pitch, target, from) (the wheel or a drag set a pitch: pitchAt's target and from), onHeading(heading, from) (a drag
+    //        set the heading of point `from`: turnAt's), target().turn: turnAt(...), onToggle(open), before (the editor map's layer the footprint goes under)}
     // Returns {open(), close(), toggle(), isOpen(), update() (the point, its pitch or heading, or the route changed),
     //          sync() (the editor's layers changed)}
     function createGimbalView(opts) {
         var doc = opts.doc, M = opts.maplibregl, main = opts.map;
-        var pane = null, paneMap = null, overlay = null, footer = null, source = null, message = null, loaded = false, open = false;
+        var pane = null, paneMap = null, overlay = null, footer = null, source = null, turnLine = null, message = null, loaded = false, open = false;
         var route = null, shownAir = null, shownTakeoff = null, rest = {px: 0}, footprintRun = 0, last = null, sources = {};
 
         function el(tag, cls, parent) {
@@ -220,14 +253,16 @@
             message.hidden = true;
             footer = el("div", "mp-gimbal-text", pane);
             source = el("div", "mp-gimbal-source", pane);
+            turnLine = el("div", "mp-gimbal-turn", pane);
             var hint = el("div", "mp-gimbal-hint", pane);
-            hint.textContent = "Scroll here to tilt the gimbal (Shift: 5° a notch). A rendering of the map, not a camera preview.";
+            hint.textContent = "Drag to aim; scroll to tilt (Shift: 5° a notch). A rendering of the map, not a camera preview.";
 
             // the editor's map neither pans nor zooms under the pane
-            ["mousedown", "touchstart", "click", "dblclick", "contextmenu", "mousemove"].forEach(function (type) {
+            ["pointerdown", "mousedown", "touchstart", "click", "dblclick", "contextmenu", "mousemove"].forEach(function (type) {
                 pane.addEventListener(type, function (e) { e.stopPropagation(); });
             });
             body.addEventListener("wheel", onWheel, {passive: false});
+            dragToAim(body);
             dragByHead(head);
 
             paneMap = new M.Map({container: mapDiv, interactive: false, attributionControl: false, maxPitch: 180, maxZoom: 24,
@@ -258,6 +293,51 @@
                 doc.addEventListener("mousemove", move);
                 doc.addEventListener("mouseup", up);
             });
+        }
+
+        // Press and drag to aim: the pitch into the setting it comes from (as the wheel), the heading, set per point, into
+        // the point turnAt names; what each goes into is taken when pressed. Moves are applied once a frame.
+        function dragToAim(body) {
+            var start = null, pending = null, frame = null;
+            function apply() {
+                frame = null;
+                if (!start || !pending) return;
+                var aim = dragAim(start, pending.x - start.x, pending.y - start.y, last ? last.fov : squareFov(opts.cameras()), SIZE);
+                pending = null;
+                if (aim.pitch !== start.shownPitch) { start.shownPitch = aim.pitch; opts.onPitch(aim.pitch, start.target, start.from); }
+                if (aim.heading !== null && aim.heading !== start.shownHeading && opts.onHeading) {
+                    start.shownHeading = aim.heading;
+                    opts.onHeading(aim.heading, start.turnFrom);
+                }
+            }
+            body.addEventListener("pointerdown", function (e) {
+                if (e.button !== 0) return;
+                var t = opts.target();
+                if (!t) return;
+                e.preventDefault();
+                var turnFrom = t.turn ? t.turn.from : null;
+                start = {x: e.clientX, y: e.clientY, pitch: t.pitch.pitch, target: t.pitch.target, from: t.pitch.from,
+                         heading: turnFrom === null ? null : t.heading.heading, turnFrom: turnFrom,
+                         shownPitch: t.pitch.pitch, shownHeading: null};
+                start.shownHeading = start.heading === null ? null : tenth(signedDegrees(start.heading));
+                if (body.setPointerCapture && e.pointerId !== undefined) { try { body.setPointerCapture(e.pointerId); } catch (err) { /* the drag still works inside the pane */ } }
+                body.classList.add("mp-gimbal-dragging");
+            });
+            body.addEventListener("pointermove", function (e) {
+                if (!start) return;
+                pending = {x: e.clientX, y: e.clientY};
+                if (frame === null) frame = root.requestAnimationFrame ? root.requestAnimationFrame(apply) : (apply(), null);
+            });
+            function end(e) {
+                if (!start) return;
+                if (e && e.clientX !== undefined) pending = {x: e.clientX, y: e.clientY};
+                if (frame !== null && root.cancelAnimationFrame) root.cancelAnimationFrame(frame);
+                apply();
+                start = null;
+                body.classList.remove("mp-gimbal-dragging");
+            }
+            body.addEventListener("pointerup", end);
+            body.addEventListener("pointercancel", function () { end(null); });
         }
 
         function onWheel(e) {
@@ -307,7 +387,11 @@
             });
         }
 
-        function setText(text, from) { if (footer) footer.textContent = text; if (source) source.textContent = from || ""; }
+        function setText(text, from, turn) {
+            if (footer) footer.textContent = text;
+            if (source) source.textContent = from || "";
+            if (turnLine) turnLine.textContent = turn || "";
+        }
         function pixelRatio() { return (root.devicePixelRatio || 1) / SCALE; }
         function setMessage(text) { if (!message) return; message.textContent = text || ""; message.hidden = !text; }
 
@@ -324,7 +408,7 @@
             }
             if (!t) { setText(""); setMessage("Add a point to the route to see the view from it."); drawOverlay(null); showFootprint(null); return; }
             var pitch = isNumber(t.pitch.pitch) ? t.pitch.pitch : MIN_PITCH;
-            setText(viewText(t.index, t.pitch.pitch, t.heading), sourceText(t.pitch));
+            setText(viewText(t.index, t.pitch.pitch, t.heading), sourceText(t.pitch), t.turn ? turnText(t.turn) : "");
             if (!isNumber(t.asl)) {
                 setMessage("Waiting for the route's heights: the view needs the plan (and, in ASL, the takeoff point's ground height).");
                 drawOverlay(null);
@@ -467,7 +551,7 @@
     }
 
     var api = {createGimbalView: createGimbalView, mapPitch: mapPitch, cameraFov: cameraFov, viewCameras: viewCameras,
-               squareFov: squareFov, frameRect: frameRect, headingAt: headingAt, pitchAt: pitchAt, wheelSteps: wheelSteps,
+               squareFov: squareFov, frameRect: frameRect, headingAt: headingAt, turnAt: turnAt, dragAim: dragAim, turnText: turnText, pitchAt: pitchAt, wheelSteps: wheelSteps,
                stepPitch: stepPitch, horizonY: horizonY, footprint: footprint, compass: compass, viewText: viewText, sourceText: sourceText,
                dialPoint: dialPoint, MIN_PITCH: MIN_PITCH, MAX_PITCH: MAX_PITCH, SIZE: SIZE, FOOTPRINT: FOOTPRINT};
     root.MissionPlannerGimbalView = api;

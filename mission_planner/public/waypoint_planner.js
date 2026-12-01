@@ -881,8 +881,9 @@
         var p = state.points[i], values = form.read(), routePitch = parseFloat(values.gimbal_pitch);
         var resolved = route3d && route3d.resolved(), path = resolved && resolved.points && resolved.points[0];
         var asl = path && path.length === state.points.length && path[i] ? path[i][2] : null;
+        var mode = isPoiRoute ? "towardPOI" : values.heading_mode;
         return {index: i, lng: p.lon, lat: p.lat, asl: asl,
-                heading: GimbalView.headingAt(state.points, i, isPoiRoute ? "towardPOI" : values.heading_mode, state.poi),
+                heading: GimbalView.headingAt(state.points, i, mode, state.poi), turn: GimbalView.turnAt(state.points, i, mode),
                 pitch: GimbalView.pitchAt(state.points, i, isFinite(routePitch) ? routePitch : null)};
     }
 
@@ -915,6 +916,20 @@
         updateGimbal();
     }
 
+    // A drag in the view turned the aircraft: the heading of point `from` (set per point only), as if typed
+    function setGimbalHeading(heading, from) {
+        if (!state.points[from]) return;
+        state.points = Core.updatePoint(state.points, from, {heading: heading});
+        if (state.selected === from) {
+            form.writePoint(state.points[from]);
+            flash(root.querySelector("#mp-point-heading"));
+        }
+        pointsEdited();
+        setDirty(true);
+        schedulePlan();
+        updateGimbal();
+    }
+
     var gimbal = GimbalView.createGimbalView({
         maplibregl: maplibregl, map: map, doc: document, container: map.getContainer(), before: "mp-takeoff",
         copied: ["mp-basemap", TaskLayers.ORTHO], demSource: demSource,
@@ -930,6 +945,7 @@
                                                               heightsAt: heightReader.heightsAt, discs: false, onFrame: onFrame});
         },
         onPitch: setGimbalPitch,
+        onHeading: setGimbalHeading,
         onToggle: function (open) { gimbalButtons.forEach(function (b) { b.classList.toggle("active", open); }); }
     });
     function updateGimbal() { if (gimbal) gimbal.update(); }
