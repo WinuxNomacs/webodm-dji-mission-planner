@@ -8,9 +8,7 @@ to its title.
 
 **Up next**
 
-1. **Phase 30: aim by dragging in the Gimbal view** (planned 2026-12-01): press and drag in the view, up and down for
-   the gimbal's pitch, sideways for the aircraft's heading (Set per point only), as FlightHub 2's viewer does.
-2. **Phase 31: review the waypoint actions against FlightHub 2's** (requested 2026-12-01): what the planner writes and
+1. **Phase 31: review the waypoint actions against FlightHub 2's** (requested 2026-12-01): what the planner writes and
    imports at a waypoint, against the actions FlightHub 2's waypoint editor offers; a list of gaps for the user to
    choose from, not a build.
 
@@ -58,6 +56,9 @@ the geoid grid, readable download errors, double downloads, and the remembered m
    access to it is withdrawn); revisit if a user meets one.
 
 **Done**
+- **Phase 30: aim by dragging in the Gimbal view** (2026-12-01, `phase-30-drag-aim`): `public/gimbal_view.js`
+  (`dragAim`, `turnAt`, `turnText`, the pane's `dragToAim`), `waypoint_planner.js` (`setGimbalHeading`, the target's
+  `turn`), the cursor in `planner.css`; tests in `__tests__/gimbal_view.test.js`, the live check's drag steps.
 - **Phase 29: the Gimbal view** (2026-11-30, `phase-29-gimbal-view`): `public/gimbal_view.js` (the pure parts and
   `createGimbalView`: a second MapLibre map, the SVG overlay, the wheel, the footprint), wired in `waypoint_planner.js`
   ("the Gimbal view" block: `gimbalTarget`, `setGimbalPitch`), its buttons in `templates/waypoint_planner.html`, styles
@@ -1451,6 +1452,18 @@ typed in the point panel.
 degree, the clamping and the wrap past 180) and the pane (a drag writes both, sideways ignored under the other
 headings, the setting a heading comes from); the live check (`gimbal_view_check.js`) drags in "Set per point" and in
 "Along the route" and reads the fields and the saved route.
+
+**Built** (2026-12-01):
+- As designed. The heading a sideways drag changes follows the pitch's rule (the setting it comes from), applied by
+  Claude, not asked: the shown point's own, else the last point's before it that sets one.
+- Moves are applied once a frame (`requestAnimationFrame`) and on release; what a drag writes into is taken when it is
+  pressed. The pointer is captured, so a drag carries on past the pane's edge. `touch-action: none` on the view.
+- The lines under the view: "Pitch from ..." and "Heading from point 4's own: drag sideways to turn" (along the route:
+  "to turn, set Heading to Set per point"; toward the POI: "move its marker to turn"). The pitch line's wording
+  changed from Phase 29's fix ("From the route's Gimbal pitch: scrolling changes it").
+- Checks: Jest 546 (9 new), ESLint; the live check, lidar on at TestAreaRoute's place and off at the oblique sample's,
+  every check passed (point 4, reached flying south, dragged 80 px left: -162.1, that is 198 degrees); its routes
+  deleted.
 
 ## Phase 29: the Gimbal view (requested and planned 2026-11-30, built the same day)
 

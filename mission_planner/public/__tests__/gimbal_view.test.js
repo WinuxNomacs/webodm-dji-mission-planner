@@ -101,9 +101,53 @@ describe("the pitch at a point", () => {
 
 describe("the line naming the setting the pitch comes from", () => {
     it("names the route's Gimbal pitch or the point's own", () => {
-        expect(G.sourceText({pitch: -45, target: "route", from: null})).toBe("From the route's Gimbal pitch: scrolling changes it");
-        expect(G.sourceText({pitch: -30, target: "point", from: 2})).toBe("From point 3's own pitch: scrolling changes it");
-        expect(G.sourceText({pitch: null, target: "route", from: null})).toBe("Not set: scrolling sets the route's Gimbal pitch");
+        expect(G.sourceText({pitch: -45, target: "route", from: null})).toBe("Pitch from the route's Gimbal pitch");
+        expect(G.sourceText({pitch: -30, target: "point", from: 2})).toBe("Pitch from point 3's own");
+        expect(G.sourceText({pitch: null, target: "route", from: null})).toBe("Pitch not set: the view sets the route's Gimbal pitch");
+    });
+});
+
+describe("the heading a sideways drag changes", () => {
+    it("is, set per point, the last point's at or before the shown one that sets one", () => {
+        const points = [pt(41, -79), pt(41.001, -79, {heading: 30}), pt(41.002, -79)];
+        expect(G.turnAt(points, 2, "manually")).toEqual({mode: "manually", from: 1, set: true});
+        expect(G.turnAt(points, 1, "manually")).toEqual({mode: "manually", from: 1, set: true});
+    });
+
+    it("is the shown point's own when none is set before it", () => {
+        expect(G.turnAt(POINTS, 2, "manually")).toEqual({mode: "manually", from: 2, set: false});
+    });
+
+    it("is none along the route or toward the POI: the aircraft is not turned by hand there", () => {
+        const points = [pt(41, -79, {heading: 30}), pt(41.001, -79)];
+        expect(G.turnAt(points, 1, "followWayline")).toEqual({mode: "followWayline", from: null, set: false});
+        expect(G.turnAt(points, 1, "towardPOI")).toEqual({mode: "towardPOI", from: null, set: false});
+    });
+
+    it("is named under the view, with how to turn where the drag does not", () => {
+        expect(G.turnText({mode: "manually", from: 2, set: true})).toBe("Heading from point 3's own: drag sideways to turn");
+        expect(G.turnText({mode: "manually", from: 4, set: false})).toBe("Heading not set: dragging sideways sets point 5's");
+        expect(G.turnText({mode: "followWayline", from: null, set: false})).toBe("Heading along the route: to turn, set Heading to Set per point");
+        expect(G.turnText({mode: "towardPOI", from: null, set: false})).toBe("Heading toward the POI: move its marker to turn");
+    });
+});
+
+describe("a drag in the view", () => {
+    const fov = 80, size = 320;    // a quarter of a degree a pixel
+
+    it("grabs the scene: dragged up the camera tilts down, dragged left it turns right", () => {
+        expect(G.dragAim({pitch: -45, heading: 90}, -40, -20, fov, size)).toEqual({pitch: -50, heading: 100});
+        expect(G.dragAim({pitch: -45, heading: 90}, 40, 20, fov, size)).toEqual({pitch: -40, heading: 80});
+    });
+
+    it("keeps a tenth of a degree, the pitch in the gimbal's range and the heading from -180 to 180", () => {
+        expect(G.dragAim({pitch: -45, heading: 90}, 1.2, 1.2, fov, size)).toEqual({pitch: -44.7, heading: 89.7});
+        expect(G.dragAim({pitch: -80, heading: 175}, -40, -100, fov, size)).toEqual({pitch: -90, heading: -175});
+        expect(G.dragAim({pitch: 30, heading: -175}, 40, 100, fov, size)).toEqual({pitch: 35, heading: 175});
+    });
+
+    it("starts a pitch not set yet straight down, and leaves a heading it may not turn", () => {
+        expect(G.dragAim({pitch: null, heading: null}, -40, 20, fov, size)).toEqual({pitch: -85, heading: null});
     });
 });
 
@@ -222,7 +266,7 @@ function editorMap() {
 }
 
 describe("the Gimbal view's pane", () => {
-    let container, ML, main, pitches, toggles, target, version;
+    let container, ML, main, pitches, headings, toggles, target, version;
     const flush = () => new Promise(r => setTimeout(r, 0));
 
     beforeEach(() => {
@@ -231,9 +275,11 @@ describe("the Gimbal view's pane", () => {
         ML = fakeMaplibre();
         main = editorMap();
         pitches = [];
+        headings = [];
         toggles = [];
         version = 1;
-        target = {index: 1, lng: -79, lat: 41.001, asl: 260, heading: {heading: 90, set: true}, pitch: {pitch: -45, target: "point", from: 0}};
+        target = {index: 1, lng: -79, lat: 41.001, asl: 260, heading: {heading: 90, set: true}, pitch: {pitch: -45, target: "point", from: 0},
+                  turn: {mode: "manually", from: 1, set: true}};
     });
 
     function create() {
@@ -244,6 +290,7 @@ describe("the Gimbal view's pane", () => {
             target: () => target,
             groundAt: () => Promise.resolve(210),
             onPitch: (p, t, from) => pitches.push([p, t, from]),
+            onHeading: (h, from) => headings.push([h, from]),
             onToggle: open => toggles.push(open)
         });
     }
@@ -260,7 +307,8 @@ describe("the Gimbal view's pane", () => {
         expect(pane.terrain).toEqual({source: "mp-dem", exaggeration: 1});
         expect(pane.layers["mp-basemap"]).toBeTruthy();
         expect(container.querySelector(".mp-gimbal-text").textContent).toBe("Point 2: gimbal -45°, facing 90° E");
-        expect(container.querySelector(".mp-gimbal-source").textContent).toBe("From point 1's own pitch: scrolling changes it");
+        expect(container.querySelector(".mp-gimbal-source").textContent).toBe("Pitch from point 1's own");
+        expect(container.querySelector(".mp-gimbal-turn").textContent).toBe("Heading from point 2's own: drag sideways to turn");
         expect(toggles).toEqual([true]);
     });
 
@@ -298,6 +346,39 @@ describe("the Gimbal view's pane", () => {
         expect(pitches).toEqual([[-44, "point", 0]]);
         expect(wheel.defaultPrevented).toBe(true);
         expect(reached).toBe(false);
+    });
+
+    function drag(dx, dy) {
+        const body = container.querySelector(".mp-gimbal-body");
+        const at = (type, x, y) => body.dispatchEvent(new MouseEvent(type, {clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true}));
+        at("pointerdown", 100, 100);
+        at("pointermove", 100 + dx / 2, 100 + dy / 2);
+        at("pointermove", 100 + dx, 100 + dy);
+        at("pointerup", 100 + dx, 100 + dy);
+    }
+
+    it("aims by a drag: the pitch into the setting it comes from, the heading into the point's", () => {
+        const view = create();
+        view.open();
+        ML.maps[0].handlers.load();
+        const deg = G.squareFov(G.viewCameras(M4T, true, false)) / G.SIZE;
+        drag(-20, -40);
+        const last = (list) => list[list.length - 1];
+        expect(last(pitches)[0]).toBeCloseTo(Math.round((-45 - 40 * deg) * 10) / 10, 9);
+        expect(last(pitches).slice(1)).toEqual(["point", 0]);
+        expect(last(headings)[0]).toBeCloseTo(Math.round((90 + 20 * deg) * 10) / 10, 9);
+        expect(last(headings)[1]).toBe(1);
+    });
+
+    it("does not turn along the route or toward the POI, only tilts", () => {
+        target = Object.assign({}, target, {turn: {mode: "followWayline", from: null, set: false}});
+        const view = create();
+        view.open();
+        ML.maps[0].handlers.load();
+        drag(-60, -40);
+        expect(pitches.length).toBeGreaterThan(0);
+        expect(headings).toEqual([]);
+        expect(container.querySelector(".mp-gimbal-turn").textContent).toMatch(/Set per point/);
     });
 
     it("says it waits for the route's heights rather than placing the camera without them", () => {

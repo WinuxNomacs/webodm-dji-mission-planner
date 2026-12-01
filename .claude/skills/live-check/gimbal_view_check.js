@@ -4,8 +4,9 @@
 // pitch -45), opens the Gimbal view by the route's pitch button: the camera's line, the footprint layer on the map,
 // screenshots at -45 (its map drawn at 4x and shrunk); scrolls up to 0 (the route's pitch field follows and flashes),
 // Shift-scrolls to -90; on point 3 (no pitch of its own) the wheel still changes the route's; typed a pitch of its own,
-// the wheel changes point 3's; on point 4 too (held from point 3); saves and reads the saved settings; closes it (the
-// footprint goes). Lidar off unless "lidar" (then the units round the route are built: clear them after as in
+// the wheel changes point 3's; on point 4 too (held from point 3); a drag along the route only tilts (Phase 30); set per
+// point, a drag on point 4 tilts and turns it (its Heading field follows); saves and reads the saved settings; closes it
+// (the footprint goes). Lidar off unless "lidar" (then the units round the route are built: clear them after as in
 // SKILL.md); with an area route's id after it, the route is made at the middle of that route's area instead (a place
 // whose lidar is built already), and the sample is not imported. Deletes its routes.
 const path = require('path');
@@ -35,6 +36,16 @@ async function scroll(page, notches, shift) {
   if (shift) await page.keyboard.down('Shift');
   for (let i = 0; i < Math.abs(notches); i++) { await page.mouse.wheel(0, notches > 0 ? -100 : 100); await page.waitForTimeout(15); }
   if (shift) await page.keyboard.up('Shift');
+  await page.waitForTimeout(1500);
+}
+
+// Press and drag in the pane from its middle by dx, dy pixels, in steps
+async function drag(page, dx, dy) {
+  const box = await page.$eval('.mp-gimbal-body', e => { const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; });
+  await page.mouse.move(box.x, box.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) { await page.mouse.move(box.x + dx * i / 10, box.y + dy * i / 10); await page.waitForTimeout(30); }
+  await page.mouse.up();
   await page.waitForTimeout(1500);
 }
 
@@ -119,7 +130,9 @@ async function footprintShown(page) {
     log('  pane:', t45);
     check(/^Point 1: gimbal -45°, facing 0° N$/.test(t45), 'the first point at the route\'s -45, facing north along the route');
     const source = () => page.$eval('.mp-gimbal-source', e => e.textContent);
-    check(/^From the route's Gimbal pitch/.test(await source()), 'the pane says the pitch comes from the route\'s Gimbal pitch');
+    const turn = () => page.$eval('.mp-gimbal-turn', e => e.textContent);
+    check(/^Pitch from the route's Gimbal pitch/.test(await source()), 'the pane says the pitch comes from the route\'s Gimbal pitch');
+    check(/Set per point/.test(await turn()), 'and, along the route, how to turn the aircraft');
     const canvas = await page.$eval('.mp-gimbal-map canvas', c => ({css: c.clientWidth, px: c.width, shown: c.getBoundingClientRect().width}));
     log('  pane canvas:', JSON.stringify(canvas));
     check(canvas.css === 1280 && canvas.px === 320 && Math.round(canvas.shown) === 320, 'its map is laid out at 4x, drawn at 320 pixels and shown at 320');
@@ -149,14 +162,14 @@ async function footprintShown(page) {
     const t3 = await paneText(page);
     log('  pane:', t3);
     check(/^Point 3: gimbal -90°, facing 90° E$/.test(t3), 'point 3 holds the route\'s pitch and faces east, the way it flies in');
-    check(/^From the route's Gimbal pitch/.test(await source()), 'and the pane says it comes from the route\'s');
+    check(/^Pitch from the route's Gimbal pitch/.test(await source()), 'and the pane says it comes from the route\'s');
     await scroll(page, 30);
     check(await page.inputValue('#mp-gimbal-pitch') === '-60', 'scrolling on point 3 sets the route\'s pitch it holds');
     check(await page.inputValue('#mp-point-pitch') === '', 'and gives point 3 no pitch of its own');
     // typed a pitch of its own, point 3's is the one the wheel changes
     await page.fill('#mp-point-pitch', '-70');
     await page.waitForTimeout(1000);
-    check(/^From point 3's own pitch/.test(await source()), 'typed a pitch of its own, the pane says it comes from point 3\'s');
+    check(/^Pitch from point 3's own/.test(await source()), 'typed a pitch of its own, the pane says it comes from point 3\'s');
     await scroll(page, 20);
     check(await page.inputValue('#mp-point-pitch') === '-50', 'scrolling now changes point 3\'s own pitch');
     check(await page.$eval('#mp-point-pitch', e => e.classList.contains('mp-flash')), 'and its field flashes');
@@ -166,15 +179,36 @@ async function footprintShown(page) {
     // point 4 holds point 3's pitch: the wheel changes point 3's
     await page.evaluate(() => [...document.querySelectorAll('.mp-wp-marker')].filter(m => m.textContent.trim().startsWith('4'))[0].click());
     await page.waitForTimeout(1500);
-    check(/^Point 4: gimbal -50°/.test(await paneText(page)) && /^From point 3's own pitch/.test(await source()), 'point 4 holds point 3\'s pitch, and says so');
+    check(/^Point 4: gimbal -50°/.test(await paneText(page)) && /^Pitch from point 3's own/.test(await source()), 'point 4 holds point 3\'s pitch, and says so');
     await scroll(page, 5);
     check(/^Point 4: gimbal -45°/.test(await paneText(page)) && await page.inputValue('#mp-point-pitch') === '', 'scrolling on point 4 changes point 3\'s pitch, not its own');
+
+
+    // Phase 30: dragging. Along the route a drag only tilts (point 3's pitch, held at point 4: -45 now)
+    const deg = 71.6 / 320;   // the M4T's wide camera across the 320 px view
+    await drag(page, -80, -40);
+    const t4 = await paneText(page);
+    log('  pane after a drag along the route:', t4);
+    check(/^Point 4: gimbal -54\.\d°|^Point 4: gimbal -5[345]°/.test(t4) && /facing 180° S/.test(t4), 'along the route (point 4 reached flying south), dragged up 40 px the camera tilts down about 9°, and does not turn');
+    check(await page.inputValue('#mp-point-heading') === '', 'and point 4 gets no heading');
+    await page.click('[data-seg="heading_mode"][data-value="manually"]');
+    await page.waitForTimeout(1000);
+    check(/^Heading not set: dragging sideways sets point 4's/.test(await turn()), 'set per point, the pane says a sideways drag sets point 4\'s heading');
+    await drag(page, -80, 0);
+    const h4 = parseFloat(await page.inputValue('#mp-point-heading'));
+    const want = 180 + 80 * deg - 360;   // from facing south, about 18° right: 198°, written from -180 to 180
+    log('  point 4 heading after dragging 80 px left:', h4, 'expected about', want.toFixed(1));
+    check(Math.abs(h4 - want) < 1.5, 'dragged 80 px left, the aircraft turns right about 18° from south (point 4\'s Heading field, -180 to 180)');
+    check(await page.$eval('#mp-point-heading', e => e.classList.contains('mp-flash')), 'and the field flashes');
+    check(/^Heading from point 4's own/.test(await turn()), 'and the pane says the heading is point 4\'s own');
+    await paneShot(page, 'dragged');
 
     await page.click('#mp-save-button');
     await page.waitForTimeout(2000);
     const saved = (await api(page, 'GET', 'routes/' + wp.data.id)).data.settings;
     log('  saved pitches:', saved.gimbal_pitch, JSON.stringify(saved.points.map(p => p.pitch)));
-    check(saved.gimbal_pitch === '-60' && saved.points[2].pitch === -45 && saved.points[1].pitch == null && saved.points[3].pitch == null, 'saved: route -60, point 3 -45, points 2 and 4 without their own');
+    check(saved.gimbal_pitch === '-60' && saved.points[2].pitch < -50 && saved.points[1].pitch == null && saved.points[3].pitch == null, 'saved: route -60, point 3 dragged below -50, points 2 and 4 without their own pitch');
+    check(saved.heading_mode === 'manually' && Math.abs(saved.points[3].heading - h4) < 0.05 && saved.points[2].heading == null, 'saved: set per point, point 4\'s dragged heading, point 3 without one');
 
     await page.click('.mp-gimbal-close');
     await page.waitForTimeout(1500);

@@ -194,10 +194,13 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
   per point: the point's own or the last one set; toward a POI: at it), over the same ground and layers as the 3D view.
   Crosshairs mark the middle, a white frame the wide camera's photo (a dashed orange one the thermal camera's when IR
   is chosen), a dashed line the horizon where it is in view, and a dial bottom left the pitch; the route's line and
-  its other points show where they are in view. Scrolling in the view tilts the gimbal a degree a notch (5 with Shift),
-  from -90 to 35, as if typed into the setting the pitch comes from, which the line under the view names: the route's
-  Gimbal pitch while no point up to the shown one sets its own, else the own pitch of the last point that does; the
-  field lights up when it is in view. Its ground is as fine as the 3D view's, so the lidar's buildings and trees
+  its other points show where they are in view. Pressing and dragging in the view aims it, grabbing the scene (drag up
+  and the camera tilts down, drag left and it turns right), to a tenth of a degree, as FlightHub 2's viewer does: up and
+  down the gimbal's pitch, sideways the aircraft's Heading (only with Heading set to "Set per point": the point's own,
+  else that of the last point before it that sets one; along the route or toward a POI the view says how to turn).
+  Scrolling tilts the gimbal a degree a notch (5 with Shift), from -90 to 35. The pitch goes, as if typed, into the
+  setting it comes from: the route's Gimbal pitch while no point up to the shown one sets its own, else the own pitch
+  of the last point that does. The lines under the view name both settings, and a field lights up when it changes. Its ground is as fine as the 3D view's, so the lidar's buildings and trees
   stand up. While it is open, the photo's footprint is outlined on the map. Drag it by its title to move it. It is a rendering of the map,
   not a camera preview: looking well down it is close; near the horizon trees are blobs and walls have no faces.
 

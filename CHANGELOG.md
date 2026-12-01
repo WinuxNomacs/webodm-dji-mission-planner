@@ -5,8 +5,9 @@
 - Gimbal view in the waypoint editor: a button beside each Gimbal pitch field opens a square view over the map of what
   the camera sees from the selected point at its pitch and heading, with crosshairs, the photo's frame (and the
   thermal camera's), the horizon, a pitch dial and the route's other points; the photo's footprint is outlined on the
-  map. Scrolling in the view tilts the gimbal a degree a notch (5 with Shift) and writes the pitch into the setting it
-  comes from (the route's Gimbal pitch, or the last point that sets its own), named under the view.
+  map. Dragging in the view aims it, the pitch up and down and, with Heading set per point, the point's heading
+  sideways; scrolling tilts the gimbal a degree a notch (5 with Shift). The pitch goes into the setting it comes from
+  (the route's Gimbal pitch, or the last point that sets its own), named under the view with the heading's.
 - Under trees: the collision check no longer takes trees as solid to the ground where the lidar saw open space under
   them (the ground seen, the lowest branches at least 3 m above it, no building or other object near). A route
   passing there is purple instead of red, on the 2D map and in 3D, and counted apart in the side panel ("passes under
