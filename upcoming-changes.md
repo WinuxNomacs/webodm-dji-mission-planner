@@ -10,6 +10,9 @@ to its title.
 
 1. **Phase 30: aim by dragging in the Gimbal view** (planned 2026-12-01): press and drag in the view, up and down for
    the gimbal's pitch, sideways for the aircraft's heading (Set per point only), as FlightHub 2's viewer does.
+2. **Phase 31: review the waypoint actions against FlightHub 2's** (requested 2026-12-01): what the planner writes and
+   imports at a waypoint, against the actions FlightHub 2's waypoint editor offers; a list of gaps for the user to
+   choose from, not a build.
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
 commits, then make it public.
@@ -1372,6 +1375,39 @@ AWS's terrain), the cap, the states, the collisions, the Pointer, `datum_check` 
 for the fallback. The UK: England now; Scotland, Wales and Northern Ireland under Later, to be vetted. Not a question
 (follows Phase 5): Canada's DSM, not its DTM, as for the US; the bare-earth model would have routes fly closer to
 trees than set.
+
+## Phase 31: review the waypoint actions against FlightHub 2's (requested 2026-12-01)
+
+**Why** (the user, 2026-12-01, with a screenshot of FlightHub 2's waypoint action menu): see which of FlightHub's
+actions the planner lacks, before choosing what to add.
+
+**FlightHub 2's menu** (the screenshot): "Based on aircraft location": Add waypoint, Take Photo (Fixed Angle), Pano,
+Record Current Attitude, More; then Start Recording, Stop Recording, Start Timed Interval Shot, Start Distance
+Interval Shot, End Interval Shot, Hover, Aircraft Yaw, Gimbal Tilt, Take Photo, Camera Zoom, Create Folder.
+
+**The planner today** (read 2026-12-01: `missions/waypoints.py`, `kmz_import.WAYPOINT_ACTIONS`): at a point,
+`rotateYaw` (the point's Heading), `gimbalRotate` (pitch only), `hover`, `takePhoto`; over the whole route only,
+`startRecord`/`stopRecord` (first point to last) and timed or distance interval photos (first to last);
+`gimbalEvenlyRotate` between points; `zoom` read on import and dropped (the focal length left to the aircraft).
+
+| FlightHub 2 | The planner | First guess at the WPML (to check) |
+|---|---|---|
+| Add waypoint, Hover, Aircraft Yaw, Gimbal Tilt, Take Photo | yes | as written |
+| Start / Stop Recording | only from the first point to the last | `startRecord`, `stopRecord` at any point |
+| Start Timed / Distance Interval Shot, End Interval Shot | only over the whole route | interval groups over a range of points |
+| Camera Zoom | imported, not written | `zoom` (`focalLength`) |
+| Record Current Attitude | Phase 30's drag sets the same (heading and pitch) | `rotateYaw` + `gimbalRotate` |
+| Take Photo (Fixed Angle) | no | perhaps `orientedShoot` |
+| Pano | no | perhaps `panoShot` |
+| Create Folder | no | perhaps `customDirName` |
+| More | unknown | the menu's other entries, to list |
+
+The third column is training knowledge, not checked: the review checks each against DJI's WPML documentation and a
+FlightHub 2 mission using it (the user saves one per action, M4T; kept in `ignored/`, never committed, as for Phase
+30), and Pilot 2's own handling where it differs.
+
+**What it gives**: per action, what it does on the M4T/M4E, its WPML, whether Pilot 2 runs it, what the planner would
+need (form, export, import, Gimbal view), and a rough size; the user then picks phases. No code in this phase.
 
 ## Phase 30: aim by dragging in the Gimbal view (requested and planned 2026-12-01)
 
