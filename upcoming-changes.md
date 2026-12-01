@@ -10,8 +10,8 @@ to its title.
 
 Chosen by the user from Phase 31's findings (2026-12-01), in this order; each planned with the user before it is built
 (the findings table in Phase 31's section has what each needs):
-1. **Phase 34: Take Photo (Fixed Angle)**: a photo at the angle the Gimbal view shows (`orientedShoot`); first, how
-   Pilot 2 treats an `orientedFilePath` with no photo behind it.
+1. **Phase 34: Take Photo (Fixed Angle)**: several photos per point, each at its own heading and pitch, aimed in the
+   Gimbal view (`orientedShoot`); planned 2026-12-01.
 2. **Phase 35: Camera Zoom at a waypoint**: a focal length per point on the zoom camera, the Gimbal view's frame
    narrowing to it; the zoom cameras in `drones.json`, and the pano's Wide/Zoom choice (Phase 32, decision 3; a zoom
    pano adds 210 s).
@@ -1393,6 +1393,69 @@ AWS's terrain), the cap, the states, the collisions, the Pointer, `datum_check` 
 for the fallback. The UK: England now; Scotland, Wales and Northern Ireland under Later, to be vetted. Not a question
 (follows Phase 5): Canada's DSM, not its DTM, as for the US; the bare-earth model would have routes fly closer to
 trees than set.
+
+## Phase 34: Take Photo (Fixed Angle) at a waypoint (requested 2026-12-01, planned the same day)
+
+**Why** (the user, 2026-12-01, from Phase 31's findings): FlightHub 2 and Pilot 2 take photos at a fixed angle at a
+waypoint, each with its own aircraft heading and gimbal pitch, aimed in the app's viewer; the planner takes one photo
+per point at the point's aim, and refuses a mission with `orientedShoot`.
+
+**Checked first** (2026-12-01):
+- The user's FlightHub 2 mission (M4T, `ignored/wp-fixed-angle.kmz`: the zoom-pano sample `m4t-wp-pano-zoom.kmz`'s
+  three points with one fixed-angle photo added at point 3): in the point's `reachPoint` group after its aim
+  (`rotateYaw`, `gimbalRotate`, `zoom`), `orientedShoot` with `aircraftHeading` and `gimbalYawRotateAngle` equal (the
+  aircraft turns; 0.619), `gimbalPitchRotateAngle` -12.974, `focalLength` 24, `payloadLensIndex` `visable,ir`
+  (`useGlobalPayloadLensIndex` 0), `orientedCameraType` 89 (the payload's enum), `orientedPhotoMode` `normalPhoto`,
+  `accurateFrameValid` 0, the focus, image size, `AFPos`, `gimbalPort` and `targetAngle` 0, an `actionUUID`, and an
+  `orientedFilePath` that is a UUID with `orientedFileMD5` empty and `orientedFileSize` 0. No photo is in the KMZ.
+  Pilot 2's `TestWaypointRoute.kmz` (M4T) writes the same, with `useGlobalPayloadLensIndex` 1, and a plain
+  `takePhoto` after it. So both DJI apps write the reference photo's id with no photo behind it: the planner writes
+  the same (Phase 31's open question).
+- Time: FlightHub's estimate is 228.05 s for both this file and the zoom-pano sample without the shot: a fixed-angle
+  photo adds nothing to it.
+- The planner: a point takes at most one photo, at its aim (`photo`); the import refuses `orientedShoot` (not in
+  `WAYPOINT_ACTIONS`), so `TestWaypointRoute.kmz` is refused for it.
+
+**Decided** (the user, 2026-12-01):
+1. Several fixed-angle photos per point, each with its own heading and pitch, taken in order; the point's own "Take a
+   photo" stays, taken after them.
+2. Aimed in the Gimbal view: an "Add photo at this angle" button adds a shot at the angle shown; while a shot is
+   selected, dragging (and the wheel) aims that shot, side to side in every heading mode, and the view shows it. The
+   angles can also be typed in the point panel.
+
+**Design:**
+- A point setting `shots`: a list of `{heading, pitch}` (degrees: heading -180 to 180 from north, pitch -90 to 35),
+  at most 50 a point (the planner's own limit, not DJI's). DJI Fly: refused (`djifly.check`) and the panel's list
+  hidden.
+- The point panel (waypoint editor, the selected point's panel): "Fixed-angle photos", one row per shot (its number,
+  Heading and Pitch fields, a delete button) and an "Add" button (a shot at the angle the Gimbal view shows for the
+  point). Focusing a row selects that shot in the Gimbal view.
+- The Gimbal view: under the view, a row of buttons "Point", "1", "2", ... (the shots) and "+ Photo at this angle".
+  "Point" shows the point's aim as today. A selected shot is shown at its heading and pitch, its frame and footprint
+  follow, the lines under the view say "Fixed-angle photo N: drag or scroll to aim it", and dragging and the wheel
+  write its heading and pitch (the route's heading mode does not matter: the aircraft turns for the shot). Changing
+  the point goes back to "Point".
+- Export (Pilot 2 drones): in the point's group after the aim, the video, the hover and the pano, one `orientedShoot`
+  per shot with FlightHub's and Pilot 2's parameters: the heading as `aircraftHeading` and `gimbalYawRotateAngle`,
+  `focalLength` the wide camera's 35 mm equivalent from `drones.json` (24 for the M4T; checked only there),
+  `orientedCameraType` the payload's enum, the route's lenses (`useGlobalPayloadLensIndex` 1, as Pilot 2), the
+  `actionUUID` and `orientedFilePath` made from the point and the shot (so a route gives the same file each time),
+  the MD5 empty, the size 0. After the shots the aircraft is aimed again at the point's heading (set per point) and
+  held pitch, so the photo and the next points see what the planner shows (as after a pano).
+- A shot needs the aircraft to stop, as a pano does: between the ends, Download asks for Stop and turn (Claude's
+  call, from Phase 32's decision 2: both samples stop).
+- Time: no more than the point's stop (FlightHub's estimate). Photos: each shot counts one.
+- Import: `orientedShoot` read as a shot (`aircraftHeading`, `gimbalPitchRotateAngle`); a `focalLength` other than the
+  wide camera's is refused ("taken with the zoom camera", until Phase 35); `TestWaypointRoute.kmz` then imports.
+  The user's file stays refused for its zoom pano until Phase 35; its fixture is committed moved off the place.
+- The map: a marker with shots is shown as a photo point, its title naming them; the summary bar counts them in the
+  photos.
+
+**Tests**: Python: the checks (the shot's angles, the limit, DJI Fly, the stop), the export (the `orientedShoot`
+parameters against the samples', the order, the aim after), the import of `TestWaypointRoute.kmz` and the round trip,
+the zoom shot refused; Jest: the form's rows, the Gimbal view's shot target (drag and wheel write the shot, sideways
+in every mode), the request body; the live check: add shots from the Gimbal view and the panel, aim by dragging, the
+KMZ's actions, the saved route.
 
 ## Phase 33: video start and stop at any waypoint (requested 2026-12-01, planned the same day)
 
