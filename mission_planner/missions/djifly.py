@@ -63,6 +63,8 @@ def check(kind, s):
             raise ExportError("DJI Fly missions cannot face a point of interest from this planner yet")
         if s.video or s.photo_interval_mode:
             raise ExportError("DJI Fly ignores video and photos every so many meters or seconds: take photos at points")
+        if any(p.pano for p in s.points):
+            raise ExportError("DJI Fly missions cannot take a 360 pano from this planner: remove the panos")
 
 
 def _along(line, spacing):

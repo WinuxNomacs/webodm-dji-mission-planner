@@ -115,6 +115,7 @@
 #mission-planner .mp-ground-row{ margin-top: 6px; }
 .mp-wp-marker{ width: 24px; height: 24px; border-radius: 50%; background: #1e88e5; border: 2px solid #fff; color: #fff; font: bold 11px/20px sans-serif; text-align: center; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
 .mp-wp-marker.photo{ background: #f57c00; }
+.mp-wp-marker.pano{ border-color: #ab47bc; box-shadow: 0 0 0 2px #ab47bc, 0 1px 3px rgba(0, 0, 0, .4); }
 .mp-poi-marker{ width: 22px; height: 22px; border-radius: 50%; background: #8e24aa; border: 3px solid #fff; cursor: move; box-shadow: 0 0 0 2px #8e24aa, 0 1px 4px rgba(0, 0, 0, .5); }
 #mission-planner .mp-poi-row{ margin-top: 6px; }
 #mission-planner .mp-poi-row .mp-note{ margin-left: 6px; }

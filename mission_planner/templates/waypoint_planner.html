@@ -44,6 +44,9 @@
             <div class="checkbox">
                 <label><input type="checkbox" id="mp-point-photo" name="photo"> Take a photo</label>
             </div>
+            <div class="checkbox"{% if drone.app == "djifly" %} hidden{% endif %}>
+                <label title="A 360 panorama on the wide camera, after the turn and tilt (about 50 s); the aircraft must stop at the point"><input type="checkbox" id="mp-point-pano" name="pano"> 360 pano</label>
+            </div>
             <div class="mp-errors" id="mp-point-errors"></div>
             <div class="mp-point-actions">
                 <button type="button" class="btn btn-default btn-sm" id="mp-point-insert" title="Add a point halfway to the next one"><i class="fa fa-plus"></i> Insert after</button>

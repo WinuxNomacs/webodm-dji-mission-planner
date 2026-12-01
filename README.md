@@ -92,6 +92,10 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
     missions take their photos at points and have no photo mode.
   - **Linear**: a corridor along a line.
   - **Waypoint**: points clicked on the map (with "Add points"), the aircraft or camera turned toward a point of interest if wanted.
+    Each point can turn the aircraft, tilt the gimbal, hover, take a photo, and (Pilot 2 drones) take a **360 pano** on
+    the wide camera, written as Pilot 2 and FlightHub 2 write it (about 50 s each, counted in the flight time). A pano
+    needs the aircraft to stop at its point: with "Fly through" or "Smooth curve" the KMZ cannot be downloaded until
+    "Stop and turn" is chosen (a pano at the first or last point is fine, as the aircraft stops there anyway).
   - **Slope**: a steep face (an embankment, a dam, a quarry wall) mapped square-on in level lines.
   - **Geometric**: a building or other block mapped all round in level loops, its roof too.
 - **Heights:** above the takeoff point, above sea level, or above the ground (the aircraft follows the terrain,

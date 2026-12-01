@@ -27,7 +27,7 @@
     // The selected point's fields; height is a length, the rest degrees, seconds and a switch
     var POINT_FIELDS = {
         height: {id: "mp-point-height", unit: "length"}, heading: {id: "mp-point-heading"}, pitch: {id: "mp-point-pitch"},
-        hover: {id: "mp-point-hover"}, photo: {id: "mp-point-photo", checkbox: true}
+        hover: {id: "mp-point-hover"}, photo: {id: "mp-point-photo", checkbox: true}, pano: {id: "mp-point-pano", checkbox: true}
     };
 
     // A POI route's shape (settings.shape, without the drawn outline, which the planner keeps): the kind buttons have
@@ -167,12 +167,12 @@
             refresh();
         }
 
-        // The selected point, in metric like read(): {height, heading, pitch, hover: text, photo: "true"/"false"}
+        // The selected point, in metric like read(): {height, heading, pitch, hover: text, photo, pano: "true"/"false"}
         function readPoint() { return readFields(POINT_FIELDS); }
 
         function writePoint(point) {
             writeFields(POINT_FIELDS, {height: point.height, heading: point.heading, pitch: point.pitch,
-                                       hover: point.hover ? point.hover : "", photo: point.photo});
+                                       hover: point.hover ? point.hover : "", photo: point.photo, pano: !!point.pano});
         }
 
         // Switches the unit the lengths and speeds are shown in; the metric values in the form stay the same
