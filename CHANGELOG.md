@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Under trees: the collision check no longer takes trees as solid to the ground where the lidar saw open space under
+  them (the ground seen, the lowest branches at least 3 m above it, no building or other object near). A route
+  passing there is purple instead of red, on the 2D map and in 3D, and counted apart in the side panel ("passes under
+  trees in 2 places"). The height under the pointer and the Pointer tool's dots add the open space ("open up to 6.5 m
+  above the ground"). Only where the lidar classes vegetation; missions do not change. Each lidar surface is built
+  again once (its open space adds about 1.5 MB a unit).
 - The lidar surface leaves out the lidar's noise points (low and high noise), as it was meant to: its filter kept
   them (PDAL ORs negated ranges). High noise (birds, wires, spikes) could show as false collisions and lift AGL routes
   over the lidar terrain. Each lidar surface is built again once.

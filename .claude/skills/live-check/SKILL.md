@@ -134,6 +134,12 @@ and read the page's console messages. A KMZ is uploaded with `setInputFiles` on 
   seconds under it and the summary, downloads the KMZ by time, by distance and with the thermal camera alone; imports
   FlightHub's `m4t-timed-oblique-ir.kmz` (ALT with its ground 8.8 m over the takeoff point) and reads the ground offset;
   makes Pilot 2's linear zigzag timed. Screenshots Advanced settings. Saves nothing; deletes its routes.
+- The open space under trees (Phase 28): `under_trees_check.js` (beside this file; how to run it in its first lines):
+  copies an area route given by name over trees with vegetation-classed lidar (on :8009, the user's TestAreaRoute),
+  finds a gap, a lawn and a solid stretch in its gap and surface tiles (nothing of the place printed), makes two ALT
+  waypoint routes: under the trees (purple line, the side panel's count, the tooltip and a Pointer dot's "open up to")
+  and through the solid stretch (red); screenshots in 2D and 3D (they show the place: delete them). After a change to
+  `lidar.py`, `docker restart mp-worker` first. Deletes its routes.
 - The browser console has no new errors, nor `dev/webodm.sh logs webapp`.
 
 ## Before

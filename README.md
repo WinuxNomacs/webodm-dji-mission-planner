@@ -8,7 +8,8 @@
   public USGS lidar (most of the US), with each waypoint's height above what is under it.
 - **Accurate ground heights:** AGL routes follow a 10 m terrain from the lidar's highest points (COP30 elsewhere),
   converted to the heights DJI expects (WGS84, with GEOID18 and EGM96), and the route turns red wherever it would
-  come within its collision margin (2 m unless changed) of the ground, a tree or a roof.
+  come within its collision margin (2 m unless changed) of the ground, a tree or a roof, and purple where it passes
+  under trees through open space the lidar saw.
 - **Five kinds of route:** area surveys (ortho or oblique), linear corridors, waypoint and POI orbits, slopes and
   facades, and whole buildings, with the photo spacing worked out from your overlaps or ground sample distance.
 - **Many DJI drones:** Matrice 4T/4E, Mavic 3 Enterprise, Matrice 30, 3D and 4D, M300/M350 with Zenmuse payloads,
@@ -165,16 +166,24 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
   highest point of the finest surface there is within the margin of it (the lidar's 1 m surface where built, else the
   shape of the ground), the same in both views whatever the zoom; until the lidar surface is built (it starts when the
   route is opened), trees and roofs are not counted.
+- **Under trees:** the lidar surface is one height per meter, so a tree is solid to the ground. But the lidar also sees
+  under the canopy: where it saw the ground, nothing but vegetation is near (no building, bridge or unclassified point),
+  and the lowest branches are at least 3 m above the ground and low bushes, the open space under the trees is kept.
+  Where a piece of the route that comes within the margin of the surface keeps the margin from that floor and from
+  the branches, all around it, it is purple instead of red (no yellow round it) and counted apart: "passes under trees
+  in 2 places: purple on the map". Flying under a canopy also costs GPS and obstacle sensing: check those stretches
+  on site. Only where the lidar classes vegetation (USGS projects need not; one that does not has no open space) and
+  the lidar surface is shown (not under a WebODM task's); missions are planned as before, over the top.
 - **Waypoint height labels:** beside each numbered point of a waypoint route, in 2D and 3D, its height above the
   surface right under it (trees and roofs where the lidar surface is built), in the editor's units; red, with a
   negative height, when the point is below it.
 - **Height under the pointer:** beside the pointer on the editor's map, in 2D and 3D, the height above sea level
   ("216.2 m ASL") of what is under it, in the editor's units: the top of trees and roofs where the lidar surface is
   built, else the shape of the ground. Over the route's line it adds the route's height above the surface there
-  ("216.2 m ASL, route 38.0 m above"; red when the route is below it). The map's cursor is the arrow, so it is clear
-  what is pointed at.
+  ("216.2 m ASL, route 38.0 m above"; red when the route is below it), and the open space under trees there
+  ("open up to 6.5 m above the ground"). The map's cursor is the arrow, so it is clear what is pointed at.
 - **Pointer tool** (the editors' first tool, which every route opens in): a click on the map puts a dot there with
-  its height above sea level ("216.2 m ASL", as the tooltip reads it); each next click adds another, joined to the one
+  its height above sea level ("216.2 m ASL", as the tooltip reads it, with the open space under trees there); each next click adds another, joined to the one
   before by a dotted line labelled with the difference ("+12.3 m", the later minus the earlier), in the editor's units,
   in 2D and 3D. A click on a dot, or choosing another tool, clears them; they are not saved with the route. The area
   editor draws with Polygon, Rectangle or Line, the waypoint editor adds points with "Add points". Rectangle draws
