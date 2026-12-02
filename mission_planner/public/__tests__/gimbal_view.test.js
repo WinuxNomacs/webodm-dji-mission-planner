@@ -27,6 +27,12 @@ describe("the zoom in the view", () => {
         expect(cams.wide.focal_mm).toBe(6.7);     // the drone's own camera is left as it is
     });
 
+    it("reads the form's lens switches, which come as strings", () => {
+        expect(G.viewCameras(M4T, "true", "false")).toEqual(G.viewCameras(M4T, true, false));
+        const irAlone = G.viewCameras(M4T, "false", "true");
+        expect([irAlone.showWide, irAlone.showIr]).toEqual([false, true]);
+    });
+
     it("leaves the view as it is at 1x or without a zoom", () => {
         const cams = G.viewCameras(M4T, true, false);
         [null, undefined, 1, 0.5].forEach(zoom => expect(G.squareFov(G.zoomCameras(cams, zoom))).toBe(G.squareFov(cams)));

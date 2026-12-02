@@ -339,6 +339,22 @@ describe("tiles decoded without a canvas", () => {
     });
 });
 
+describe("gap tiles", () => {
+    it("are never read through a canvas, whose premultiplied alpha would change their floors: no gaps instead", async () => {
+        const saved = {DecompressionStream: window.DecompressionStream, createImageBitmap: window.createImageBitmap};
+        window.createImageBitmap = jest.fn();
+        try {
+            delete window.DecompressionStream;
+            await expect(P.decodeInBrowser(png(varied(), 3), true)).rejects.toThrow();
+            window.DecompressionStream = require('stream/web').DecompressionStream;
+            await expect(P.decodeInBrowser(new Uint8Array([1, 2, 3]).buffer, true)).rejects.toThrow();
+            expect(window.createImageBitmap).not.toHaveBeenCalled();
+        } finally {
+            Object.keys(saved).forEach(k => { window[k] = saved[k]; });
+        }
+    });
+});
+
 describe("a tile that comes with its pixels", () => {
     it("is read as it is, not decoded again", async () => {
         const t = P.tileAt(LNG, LAT, 18);

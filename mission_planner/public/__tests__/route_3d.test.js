@@ -284,9 +284,9 @@ describe("the collisions with the surface", () => {
     });
 
     it("says where the route passes under trees, in purple, after the rest", () => {
-        expect(R.collisionText(0, 2, "metric", 2)).toEqual({text: "The route stays at least 2 m above the surface, but passes under trees in 2 places: purple on the map.", hit: false, under: true});
-        expect(R.collisionText(1, 2, "metric", 1)).toEqual({text: "The route comes within 2 m of the surface in 1 place: red on the map. It passes under trees in 1 place: purple on the map.", hit: true, under: true});
-        expect(R.collisionText(0, 0, "metric", 1).text).toBe("The route stays above the surface, but passes under trees in 1 place: purple on the map.");
+        expect(R.collisionText(0, 2, "metric", 2)).toEqual({text: "The route stays at least 2 m above the surface, but passes under trees in 2 places: purple on the map. Check them on site: the lidar, read every meter, can miss a trunk or a low branch.", hit: false, under: true});
+        expect(R.collisionText(1, 2, "metric", 1)).toEqual({text: "The route comes within 2 m of the surface in 1 place: red on the map. It passes under trees in 1 place: purple on the map. Check them on site: the lidar, read every meter, can miss a trunk or a low branch.", hit: true, under: true});
+        expect(R.collisionText(0, 0, "metric", 1).text).toBe("The route stays above the surface, but passes under trees in 1 place: purple on the map. Check them on site: the lidar, read every meter, can miss a trunk or a low branch.");
         expect(R.collisionText(2, 0, "metric", 0).text).toBe("The route goes into the surface in 2 places: red on the map.");
     });
 

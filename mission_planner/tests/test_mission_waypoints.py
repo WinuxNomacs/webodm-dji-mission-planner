@@ -349,6 +349,15 @@ class TestWaypointPano(SimpleTestCase):
         self.assertEqual(point2[3], ["rotateYaw", "gimbalRotate", "panoShot", "rotateYaw", "gimbalRotate", "takePhoto"])
         self.assertEqual(wpml_values(data, "gimbalPitchRotateAngle")[-2:], ["-20", "-20"])
 
+    def test_a_pano_without_a_photo_ends_its_point_as_flighthub_2_and_pilot_2_write_it(self):
+        # their samples with a pano at a middle point aim nothing again after it (Pilot 2 does at a last point)
+        for name in ("m4t-wp-pano-wide.kmz", "m4t-wp-pano-zoom.kmz"):
+            point2 = [a for a in actions(sample(name)) if a[0] == "reachPoint" and a[1] == 1][0]
+            self.assertEqual(point2[3][-1], "panoShot")
+        data = waypoints.build_kmz(route(points=pano_points()), now=NOW)
+        point2 = [a for a in actions(data) if a[0] == "reachPoint" and a[1] == 1][0]
+        self.assertEqual(point2[3][-1], "panoShot")
+
     def test_a_pano_needs_stop_and_turn_except_at_the_ends(self):
         for turn in ("pass", "curve"):
             s = route(points=pano_points(), turn_mode=turn)
@@ -675,6 +684,12 @@ class TestWaypointVideo(SimpleTestCase):
         points[2]["pano"] = False
         points[3]["pano"] = True        # the stop comes first at its point
         self.assertFalse([w for w in waypoints.mission_warnings(route(points=points)) if "pano" in w])
+
+    def test_a_pano_during_the_routes_video_is_warned_about(self):
+        points = video_points(None, None, None, None)
+        points[1]["pano"] = True
+        warnings = waypoints.mission_warnings(route(points=points, video=True))
+        self.assertIn("A pano at point 2 is taken while recording: the video may pause for it", warnings)
 
     def test_dji_fly_records_no_video_at_points(self):
         from ..missions import djifly

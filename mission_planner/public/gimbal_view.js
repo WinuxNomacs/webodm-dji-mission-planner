@@ -32,6 +32,8 @@
     // one when the route takes its photos with it. {wide, ir (or null), showWide, showIr}
     function viewCameras(cameras, lensVisible, lensIr) {
         cameras = cameras || [];
+        lensVisible = lensVisible === true || lensVisible === "true";      // the form reads its switches as strings
+        lensIr = lensIr === true || lensIr === "true";
         var wide = cameras.filter(function (c) { return c.key === "visable"; })[0] || cameras.filter(function (c) { return c.key !== "ir"; })[0] || cameras[0] || null;
         var ir = cameras.filter(function (c) { return c.key === "ir"; })[0] || null;
         var showIr = !!(ir && lensIr);
@@ -324,9 +326,10 @@
                     var y = Math.max(0, Math.min(box.height - pane.offsetHeight, ev.clientY - box.top - dy));
                     pane.style.left = x + "px"; pane.style.top = y + "px"; pane.style.right = "auto"; pane.style.bottom = "auto";
                 }
-                function up() { doc.removeEventListener("mousemove", move); doc.removeEventListener("mouseup", up); }
-                doc.addEventListener("mousemove", move);
-                doc.addEventListener("mouseup", up);
+                // caught before the pane, which stops the moves over it from reaching the editor's map
+                function up() { doc.removeEventListener("mousemove", move, true); doc.removeEventListener("mouseup", up, true); }
+                doc.addEventListener("mousemove", move, true);
+                doc.addEventListener("mouseup", up, true);
             });
         }
 
@@ -473,11 +476,12 @@
                 }
             }
             showShots(t ? t.shots || null : null);
-            if (!t) { setText(""); setMessage("Add a point to the route to see the view from it."); drawOverlay(null); showFootprint(null); return; }
+            if (!t) { last = null; setText(""); setMessage("Add a point to the route to see the view from it."); drawOverlay(null); showFootprint(null); return; }
             var pitch = isNumber(t.pitch.pitch) ? t.pitch.pitch : MIN_PITCH;
             setText(viewText(t.index, t.pitch.pitch, t.heading, t.shots ? t.shots.selected : null, t.zoom), sourceText(t.pitch), t.turn ? turnText(t.turn) : "");
             if (!isNumber(t.asl)) {
                 setMessage("Waiting for the route's heights: the view needs the plan (and, in ASL, the takeoff point's ground height).");
+                last = null;
                 drawOverlay(null);
                 showFootprint(null);
                 return;
@@ -579,7 +583,8 @@
             var data = {type: "FeatureCollection", features: ring ? [{type: "Feature", properties: {}, geometry: {type: "Polygon", coordinates: [ring]}}] : []};
             var src = main.getSource(FOOTPRINT);
             if (!src) {
-                if (!ring || !main.isStyleLoaded || !main.isStyleLoaded()) return;
+                // not isStyleLoaded: it stays false while any tile loads (the editor's map has its style by then)
+                if (!ring) return;
                 main.addSource(FOOTPRINT, {type: "geojson", data: data});
                 var before = opts.before && main.getLayer(opts.before) ? opts.before : undefined;
                 main.addLayer({id: FOOTPRINT + "-fill", type: "fill", source: FOOTPRINT, paint: {"fill-color": "#00acc1", "fill-opacity": 0.15}}, before);

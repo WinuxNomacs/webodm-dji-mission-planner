@@ -127,11 +127,14 @@
     // A tile's PNG bytes, or its image (a tile cut from AWS's zoom 15: lidar_surface.js), as RGBA pixels (256 x 256 x 4):
     // the bytes decoded by decodePng, through a canvas only where the browser has no DecompressionStream or the PNG is
     // of another kind, and for an image. The browser's version; the tests pass their own.
-    function decodeInBrowser(buffer) {
+    // exact: a gap tile, whose alpha a canvas would round its colors by (premultiplied): never through one (it fails:
+    // no gaps there)
+    function decodeInBrowser(buffer, exact) {
         var isImage = typeof root.ImageBitmap === "function" && buffer instanceof root.ImageBitmap;
         if (!isImage && typeof root.DecompressionStream === "function") {
-            return decodePng(buffer, inflateInBrowser).catch(function () { return decodeOnCanvas(buffer, false); });
+            return decodePng(buffer, inflateInBrowser).catch(function (e) { if (exact) throw e; return decodeOnCanvas(buffer, false); });
         }
+        if (exact) return Promise.reject(new Error("This browser cannot read the gap tiles"));
         return decodeOnCanvas(buffer, isImage);
     }
 
@@ -166,7 +169,7 @@
             var key = (gaps ? "g" : "") + z + "/" + x + "/" + y;
             if (!cache[key]) {
                 // a tile blended with a task's comes with its pixels (lidar_surface.js), read as they are
-                cache[key] = (gaps ? opts.loadGaps(z, x, y) : opts.load(z, x, y)).then(function (r) { return r.rgba || decode(r.data); });
+                cache[key] = (gaps ? opts.loadGaps(z, x, y) : opts.load(z, x, y)).then(function (r) { return r.rgba || decode(r.data, gaps); });
                 cache[key].catch(function () { delete cache[key]; });          // a failed tile is tried again later
                 order.push(key);
                 if (order.length > CACHE) delete cache[order.shift()];
