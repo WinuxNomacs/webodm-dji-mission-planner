@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 (2026-12-02)
+
+Needs WebODM 4.0.0 or later. Upgrading from 2.1.0 keeps the routes, their terrain and the key; each lidar surface is
+built again once, the first time it is needed, for the open space under trees and without the lidar's noise. Restart
+WebODM after loading the new zip (README, Upgrading). The waypoint actions added here (pano, video at points,
+fixed-angle photos, zoom) are written as DJI's own samples write them; the zoom past 1x is from DJI's documentation,
+not yet checked against a sample or in flight.
 
 - Camera zoom at a waypoint (Pilot 2 drones with a zoom camera): a Zoom factor in the point panel, its focal length
   beside it, held by the following points until one sets another; each fixed-angle photo can take its own. The Gimbal
