@@ -17,6 +17,27 @@ describe("the gimbal's pitch as the map's", () => {
     });
 });
 
+describe("the zoom in the view", () => {
+    it("narrows the square by the zoom, the wide frame still filling it and the thermal frame no larger than it", () => {
+        const cams = G.viewCameras(M4T, true, true), z = G.zoomCameras(cams, 3);
+        const t1 = Math.tan(G.squareFov(cams) / 2 * Math.PI / 180), t3 = Math.tan(G.squareFov(z) / 2 * Math.PI / 180);
+        expect(t1 / t3).toBeCloseTo(3, 9);
+        expect(G.frameRect(z.wide, G.squareFov(z)).w).toBeCloseTo(1, 9);
+        expect(G.frameRect(z.ir, G.squareFov(z)).w).toBe(1);
+        expect(cams.wide.focal_mm).toBe(6.7);     // the drone's own camera is left as it is
+    });
+
+    it("leaves the view as it is at 1x or without a zoom", () => {
+        const cams = G.viewCameras(M4T, true, false);
+        [null, undefined, 1, 0.5].forEach(zoom => expect(G.squareFov(G.zoomCameras(cams, zoom))).toBe(G.squareFov(cams)));
+    });
+
+    it("names the zoom in the line under the view past 1x", () => {
+        expect(G.viewText(0, -30, {heading: 90, set: true}, null, 3)).toBe("Point 1: gimbal -30°, facing 90° E, zoom 3x");
+        expect(G.viewText(0, -30, {heading: 90, set: true}, null, 1)).toBe("Point 1: gimbal -30°, facing 90° E");
+    });
+});
+
 describe("the cameras the view shows", () => {
     it("are the wide camera's frame, with the thermal camera's inside it when the route takes photos with it", () => {
         const both = G.viewCameras(M4T, true, true);

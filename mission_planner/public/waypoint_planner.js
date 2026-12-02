@@ -479,6 +479,12 @@
         showPoi();
     }
 
+    // The point panel shows point i, with the zoom held on reaching it (for the zoom's hints)
+    function writePointForm(i) { form.writePoint(state.points[i], Core.heldZoom(state.points, i - 1)); }
+
+    // The largest zoom of the route's aircraft (null: it has no zoom camera)
+    var zoomCamera = Core.zoomOf(routeModel), maxZoom = zoomCamera ? zoomCamera.max : null;
+
     // A marker's photo look and title: a photo point when it takes a photo or fixed-angle ones, their count in a badge
     function markPhotos(div, p) {
         var shots = p.shots ? p.shots.length : 0;
@@ -486,7 +492,8 @@
         if (shots) div.setAttribute("data-shots", String(shots)); else div.removeAttribute("data-shots");
         var n = div.firstChild && div.firstChild.nodeType === 3 ? div.firstChild.nodeValue : "";
         div.title = "Point " + n + (p.photo ? " (photo)" : "") + (shots ? " (" + shots + " fixed-angle photo" + (shots > 1 ? "s" : "") + ")" : "") +
-            (p.pano ? " (360 pano)" : "");
+            (p.pano ? " (360 pano" + (p.pano_lens === "zoom" ? ", zoom camera" : "") + ")" : "") +
+            (p.zoom !== null && p.zoom !== undefined ? " (zoom " + Core.zoomText(p.zoom) + ")" : "");
     }
 
     // Shows the point in the panel (null: closes the panel); another point shows its own aim in the Gimbal view
@@ -497,7 +504,7 @@
         els.pointErrors.textContent = "";
         if (i !== null) {
             els.pointTitle.textContent = "Point " + (i + 1) + " of " + state.points.length;
-            form.writePoint(state.points[i]);
+            writePointForm(i);
             form.selectShot(state.shot);
             form.refresh();
             els.pointInsert.disabled = i >= state.points.length - 1;
@@ -516,7 +523,7 @@
 
     function onPointChange() {
         if (state.selected === null) return;
-        var parsed = Core.parsePointForm(form.readPoint(), heightMode());
+        var parsed = Core.parsePointForm(form.readPoint(), heightMode(), maxZoom);
         els.pointErrors.textContent = parsed.ok ? "" : firstError(parsed.errors);
         if (!parsed.ok) return;
         state.points = Core.updatePoint(state.points, state.selected, parsed.values);
@@ -922,8 +929,12 @@
         var t = {index: i, lng: p.lon, lat: p.lat, asl: asl,
                  heading: GimbalView.headingAt(state.points, i, mode, state.poi), turn: GimbalView.turnAt(state.points, i, mode),
                  pitch: GimbalView.pitchAt(state.points, i, isFinite(routePitch) ? routePitch : null),
-                 shots: shotsOffered ? {count: shots.length, selected: shots[state.shot] ? state.shot : null, max: Core.MAX_SHOTS} : null};
-        return t.shots && t.shots.selected !== null ? Object.assign(t, GimbalView.shotTarget(shots[state.shot], state.shot)) : t;
+                 shots: shotsOffered ? {count: shots.length, selected: shots[state.shot] ? state.shot : null, max: Core.MAX_SHOTS} : null,
+                 zoom: zoomCamera ? Core.heldZoom(state.points, i) : null};
+        if (!(t.shots && t.shots.selected !== null)) return t;
+        var shot = shots[state.shot];
+        return Object.assign(t, GimbalView.shotTarget(shot, state.shot),
+                             zoomCamera && shot.zoom !== null && shot.zoom !== undefined ? {zoom: shot.zoom} : {});
     }
 
     // DJI Fly drones take no fixed-angle photos: the point panel has no list for them, nor the Gimbal view buttons
@@ -937,7 +948,7 @@
         state.points = Core.updatePoint(state.points, i, {shots: shots});
         if (state.selected !== i) select(i);
         state.shot = shots.length - 1;
-        form.writePoint(state.points[i]);
+        writePointForm(i);
         form.selectShot(state.shot);
         markPhotos(markers[i].getElement(), state.points[i]);
         pointsEdited();
@@ -964,7 +975,7 @@
         shots[k] = Object.assign({}, shots[k], change);
         state.points = Core.updatePoint(state.points, i, {shots: shots});
         if (state.selected === i) {
-            form.writePoint(state.points[i]);
+            writePointForm(i);
             flash(form.shotInput(k, which));
         }
         pointsEdited();
@@ -994,7 +1005,7 @@
         if (!state.points[from]) return;
         state.points = Core.updatePoint(state.points, from, {pitch: pitch});
         if (state.selected === from) {
-            form.writePoint(state.points[from]);
+            writePointForm(from);
             flash(root.querySelector("#mp-point-pitch"));
         }
         pointsEdited();
@@ -1010,7 +1021,7 @@
         if (!state.points[from]) return;
         state.points = Core.updatePoint(state.points, from, {heading: heading});
         if (state.selected === from) {
-            form.writePoint(state.points[from]);
+            writePointForm(from);
             flash(root.querySelector("#mp-point-heading"));
         }
         pointsEdited();

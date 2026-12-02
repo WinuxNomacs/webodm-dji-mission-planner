@@ -121,6 +121,15 @@
 #mission-planner .mp-shot-cols{ margin-top: 4px; font-size: 11px; color: #777; }
 #mission-planner .mp-shot-row{ margin-top: 3px; border-radius: 3px; }
 #mission-planner .mp-shot-row.active{ box-shadow: 0 0 0 2px #00acc1; }
+/* the zoom: a column of its own on drones with a zoom camera, the focal length beside the point's */
+#mission-planner .mp-shots-zoom .mp-shot-cols, #mission-planner .mp-shots-zoom .mp-shot-row{ grid-template-columns: 18px 1fr 1fr 1fr 26px; }
+#mission-planner .mp-shots:not(.mp-shots-zoom) .mp-shot-zoom, #mission-planner .mp-shots:not(.mp-shots-zoom) .mp-shot-zoom-col{ display: none; }
+#mission-planner .mp-zoom-input{ display: flex; align-items: center; gap: 6px; }
+#mission-planner .mp-zoom-input input{ flex: 1; }
+#mission-planner .mp-zoom-mm{ font-size: 11px; color: #777; white-space: nowrap; min-width: 52px; }
+#mission-planner .mp-pano-row{ display: flex; align-items: center; gap: 8px; }
+#mission-planner .mp-pano-row[hidden]{ display: none; }
+#mission-planner .mp-pano-row select{ width: auto; height: 24px; padding: 0 4px; }
 #mission-planner .mp-shot-n{ text-align: center; font-weight: bold; }
 .mp-wp-marker{ width: 24px; height: 24px; border-radius: 50%; background: #1e88e5; border: 2px solid #fff; color: #fff; font: bold 11px/20px sans-serif; text-align: center; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
 .mp-wp-marker.photo{ background: #f57c00; }

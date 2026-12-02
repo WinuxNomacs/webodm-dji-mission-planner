@@ -60,3 +60,21 @@ class DronesTestCase(SimpleTestCase):
     def test_an_empty_registry_is_refused(self):
         with self.assertRaises(drones.RegistryError):
             drones.parse({})
+
+    def test_the_zoom_cameras_are_dji_s_largest_zooms_counted_from_the_wide_camera(self):
+        zooms = {k: d.zoom.max for k, d in drones.DRONES.items() if d.zoom}
+        self.assertEqual((zooms["m4t"], zooms["m4e"], zooms["m3e"], zooms["m30t"], zooms["m300-h20"], zooms["m350-h20n"],
+                          zooms["m350-h30t"]), (112, 112, 56, 200, 200, 128, 400))
+        self.assertEqual(drones.DRONES["m4t"].zoom.lens, "zoom")
+        self.assertIsNone(drones.DRONES["m3m"].zoom)
+        self.assertEqual({d.app for d in drones.DRONES.values() if d.zoom}, {"pilot2"})
+
+    def test_a_zoom_camera_on_dji_fly_or_no_larger_than_1x_is_refused(self):
+        zoom = {"label": "zoom", "max": 4}
+        self.broken(lambda d: d.update(zoom=dict(zoom, max=1)))
+        self.broken(lambda d: d.update(zoom=dict(zoom, max="4")))
+        self.broken(lambda d: d.update(zoom={"max": 4}))
+        data = copy.deepcopy(drones.DATA)
+        data["air3"]["zoom"] = zoom
+        with self.assertRaisesRegex(drones.RegistryError, "only Pilot 2 missions set"):
+            drones.parse(data)

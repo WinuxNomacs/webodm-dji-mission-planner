@@ -59,8 +59,8 @@ class TestWaypointSettings(SimpleTestCase):
 
     def test_a_point_with_settings_the_planner_does_not_know_is_refused(self):
         points = square()
-        points[1]["zoom"] = 24
-        with self.assertRaisesRegex(ExportError, "Point 2 has unknown settings: zoom"):
+        points[1]["focus"] = 24
+        with self.assertRaisesRegex(ExportError, "Point 2 has unknown settings: focus"):
             route(points=points)
 
     def test_the_hover_and_the_gimbal_pitch_of_a_point_are_kept_within_their_limits(self):
@@ -300,24 +300,31 @@ def pano_params(data, name="wpmz/waylines.wpml"):
 
 
 class TestWaypointPano(SimpleTestCase):
-    def test_the_users_samples_import_a_wide_pano_at_its_point_and_refuse_a_zoom_one(self):
+    def test_the_users_samples_import_a_pano_at_its_point_on_its_camera(self):
         _, _, none = read_kmz_route(sample("m4t-wp-no-pano.kmz"), "x")
         self.assertEqual([p["pano"] for p in none["points"]], [False, False, False])
-        _, _, wide = read_kmz_route(sample("m4t-wp-pano-wide.kmz"), "x")
-        self.assertEqual([p["pano"] for p in wide["points"]], [False, True, False])
-        with self.assertRaisesRegex(KmzImportError, "The pano at point 2 is taken with the zoom camera"):
-            read_kmz_route(sample("m4t-wp-pano-zoom.kmz"), "x")
+        for name, lens in (("m4t-wp-pano-wide.kmz", "wide"), ("m4t-wp-pano-zoom.kmz", "zoom")):
+            _, _, b = read_kmz_route(sample(name), "x")
+            self.assertEqual([(p["pano"], p["pano_lens"]) for p in b["points"]],
+                             [(False, "wide"), (True, lens), (False, "wide")])
+            self.assertEqual([p["zoom"] for p in b["points"]], [None] * 3)      # their zooms are all 1x
+        other = rezip(sample("m4t-wp-pano-zoom.kmz"), lambda t: t.replace(
+            "<wpml:payloadLensIndex>zoom</wpml:payloadLensIndex>", "<wpml:payloadLensIndex>ir</wpml:payloadLensIndex>"))
+        with self.assertRaisesRegex(KmzImportError, "The pano at point 2 is taken with the ir camera"):
+            read_kmz_route(other, "x")
 
-    def test_a_pano_adds_the_50_seconds_the_samples_say_to_the_flight_time(self):
+    def test_a_pano_adds_the_50_or_210_seconds_the_samples_say_to_the_flight_time(self):
         # (the route itself the app gives 18.05 s, the planner 12.2 s: its estimate at 10 m/s, not the pano's)
         ours, theirs = [], []
-        for name in ("m4t-wp-no-pano.kmz", "m4t-wp-pano-wide.kmz"):
+        for name in ("m4t-wp-no-pano.kmz", "m4t-wp-pano-wide.kmz", "m4t-wp-pano-zoom.kmz"):
             _, _, b = read_kmz_route(sample(name), "x")
             ours.append(waypoints.plan(mission_planner_api.parse_waypoint_settings(b)).duration)
             theirs.append(float(wpml_values(sample(name), "duration")[0]))
         self.assertAlmostEqual(theirs[1] - theirs[0], 50.0, places=3)
-        self.assertAlmostEqual(ours[1] - ours[0], waypoints.PANO_TIME, places=6)
-        self.assertEqual(waypoints.PANO_TIME, 50.0)
+        self.assertAlmostEqual(theirs[2] - theirs[0], 210.0, places=3)
+        self.assertAlmostEqual(ours[1] - ours[0], waypoints.PANO_TIME["wide"], places=6)
+        self.assertAlmostEqual(ours[2] - ours[0], waypoints.PANO_TIME["zoom"], places=6)
+        self.assertEqual(waypoints.PANO_TIME, {"wide": 50.0, "zoom": 210.0})
 
     def test_a_pano_is_taken_after_the_aim_and_hover_with_the_samples_parameters(self):
         points = pano_points()
@@ -405,21 +412,18 @@ def rezip(data, change):
 class TestWaypointShots(SimpleTestCase):
     def test_the_samples_fixed_angle_photos_are_imported_at_their_points(self):
         _, _, b = read_kmz_route(sample("TestWaypointRoute.kmz"), "x")
-        self.assertEqual([p["shots"] for p in b["points"]], [[{"heading": -63.796, "pitch": -2.902}], [], []])
-        # FlightHub's sample, its pano on the zoom camera refused until Phase 35: the same file with a wide pano
-        with self.assertRaisesRegex(KmzImportError, "The pano at point 2 is taken with the zoom camera"):
-            read_kmz_route(sample("m4t-wp-fixed-angle.kmz"), "x")
-        wide = rezip(sample("m4t-wp-fixed-angle.kmz"), lambda t: t.replace(
-            "<wpml:payloadLensIndex>zoom</wpml:payloadLensIndex>", "<wpml:payloadLensIndex>wide</wpml:payloadLensIndex>"))
-        _, _, b = read_kmz_route(wide, "x")
-        self.assertEqual([p["shots"] for p in b["points"]], [[], [], [{"heading": 0.619, "pitch": -12.974}]])
+        self.assertEqual([p["shots"] for p in b["points"]], [[{"heading": -63.796, "pitch": -2.902, "zoom": None}], [], []])
+        # FlightHub's sample, with its pano on the zoom camera
+        _, _, b = read_kmz_route(sample("m4t-wp-fixed-angle.kmz"), "x")
+        self.assertEqual([p["shots"] for p in b["points"]], [[], [], [{"heading": 0.619, "pitch": -12.974, "zoom": None}]])
+        self.assertEqual(b["points"][1]["pano_lens"], "zoom")
 
-    def test_a_fixed_angle_photo_on_the_zoom_camera_is_refused(self):
+    def test_a_fixed_angle_photo_at_another_focal_length_is_imported_with_its_zoom(self):
         data = waypoints.build_kmz(route(points=shot_points((10, -20))), now=NOW)
         zoomed = rezip(data, lambda t: t.replace("<wpml:focalLength>24</wpml:focalLength>",
                                                  "<wpml:focalLength>72</wpml:focalLength>"))
-        with self.assertRaisesRegex(KmzImportError, r"Fixed-angle photo 1 at point 2 is taken with the zoom camera \(72 mm\)"):
-            read_kmz_route(zoomed, "x")
+        _, _, b = read_kmz_route(zoomed, "x")
+        self.assertEqual(b["points"][1]["shots"], [{"heading": 10, "pitch": -20, "zoom": 3.0}])
 
     def test_a_fixed_angle_photo_adds_no_time_as_flighthub_estimates(self):
         theirs = [float(wpml_values(sample(name), "duration")[0]) for name in ("m4t-wp-pano-zoom.kmz", "m4t-wp-fixed-angle.kmz")]
@@ -521,6 +525,108 @@ def video_points(*marks):
 
 def point_group(data, i, name="wpmz/waylines.wpml"):
     return [a for a in actions(data, name) if a[0] == "reachPoint" and a[1] == i and a[2] == i][-1][3]
+
+
+def zoom_points(*zooms):
+    """A point for each zoom (None: none of its own)"""
+    points = square(len(zooms))
+    for p, zoom in zip(points, zooms):
+        p["zoom"] = zoom
+    return points
+
+
+def point_funcs(data, i, name="wpmz/waylines.wpml"):
+    """The actions of point i's own group ([] for none)"""
+    return next((a[3] for a in actions(data, name) if a[0] == "reachPoint" and a[1] == i == a[2]), [])
+
+
+class TestWaypointZoom(SimpleTestCase):
+    def test_a_zoom_is_written_where_a_point_changes_it_and_not_where_it_is_held(self):
+        data = waypoints.build_kmz(route(points=zoom_points(None, 3, None, 3, 1)), now=NOW)
+        for name in ("wpmz/template.kml", "wpmz/waylines.wpml"):
+            with self.subTest(name):
+                self.assertEqual([point_funcs(data, i, name) for i in range(5)],
+                                 [[], ["zoom"], [], [], ["zoom"]])
+                self.assertEqual(wpml_values(data, "focalLength", name), ["72", "24"])
+
+    def test_a_zoom_has_the_parameters_the_samples_write_after_the_aim(self):
+        points = zoom_points(2.5, None, None)
+        points[0].update(heading=30, pitch=-20)
+        data = waypoints.build_kmz(route(points=points, heading_mode="manually"), now=NOW)
+        self.assertEqual(point_funcs(data, 0), ["rotateYaw", "gimbalRotate", "zoom"])
+        ours = action_params(data, "zoom")[0]
+        theirs = action_params(sample("m4t-wp-no-pano.kmz"), "zoom")[0]
+        self.assertEqual(list(ours), list(theirs))
+        self.assertEqual(ours, dict(theirs, focalLength="60"))
+
+    def test_a_zoomed_fixed_angle_photo_zooms_back_to_what_the_point_holds(self):
+        points = zoom_points(None, 2, None)
+        points[1]["shots"] = [{"heading": 10, "pitch": -20, "zoom": 5}, {"heading": 20, "pitch": -20}]
+        data = waypoints.build_kmz(route(points=points), now=NOW)
+        self.assertEqual(point_funcs(data, 1), ["zoom", "orientedShoot", "orientedShoot", "zoom"])
+        self.assertEqual(wpml_values(data, "focalLength"), ["48", "120", "48", "48"])
+        # photos at the zoom the point holds: nothing to zoom back
+        points[1]["shots"] = [{"heading": 10, "pitch": -20}]
+        data = waypoints.build_kmz(route(points=points), now=NOW)
+        self.assertEqual(point_funcs(data, 1), ["zoom", "orientedShoot"])
+        # before any zoom is set, a zoomed photo zooms back to the wide camera
+        data = waypoints.build_kmz(route(points=shot_points((10, -20))), now=NOW)
+        self.assertEqual(point_funcs(data, 1), ["orientedShoot"])
+
+    def test_a_zoom_pano_has_the_samples_parameters_and_adds_210_seconds(self):
+        points = pano_points()
+        points[1]["pano_lens"] = "zoom"
+        s = route(points=points)
+        data = waypoints.build_kmz(s, now=NOW)
+        ours, theirs = pano_params(data)[0], pano_params(sample("m4t-wp-pano-zoom.kmz"))[0]
+        self.assertEqual(list(ours), list(theirs))
+        self.assertEqual(ours["payloadLensIndex"], "zoom")
+        wide = waypoints.plan(route(points=pano_points())).duration
+        self.assertAlmostEqual(waypoints.plan(s).duration - wide, 160.0)
+
+    def test_a_zoom_is_kept_within_the_aircrafts_range(self):
+        with self.assertRaisesRegex(ExportError, r"The zoom of point 2 must be between 1x and 112x \(the M4T zoom\)"):
+            route(points=zoom_points(None, 113, None))
+        with self.assertRaisesRegex(ExportError, "The zoom at point 2 must be 1x or more"):
+            route(points=zoom_points(None, 0.5, None))
+        shots = shot_points((0, 0))
+        shots[1]["shots"][0]["zoom"] = 500
+        with self.assertRaisesRegex(ExportError, "The zoom of fixed-angle photo 1 at point 2 must be between"):
+            route(points=shots)
+        self.assertEqual(route(points=zoom_points(None, 400, None), model="m350-h30", cameras=["visable"]).points[1].zoom, 400)
+
+    def test_an_aircraft_without_a_zoom_camera_takes_no_zoom_nor_zoom_pano(self):
+        with self.assertRaisesRegex(ExportError, "The Mavic 3M has no zoom camera: remove the zoom of point 2"):
+            route(points=zoom_points(None, 2, None), model="m3m", cameras=["visable"])
+        points = pano_points()
+        points[1]["pano_lens"] = "zoom"
+        with self.assertRaisesRegex(ExportError, "take the pano at point 2 with the wide camera"):
+            route(points=points, model="m3m", cameras=["visable"])
+        with self.assertRaisesRegex(ExportError, "DJI Fly missions cannot set the zoom from this planner"):
+            route(points=zoom_points(None, 2, None), model="air3", cameras=["visable"])
+        points[1]["pano_lens"] = "tele"
+        with self.assertRaisesRegex(ExportError, "with the wide or the zoom camera"):
+            route(points=points)
+
+    def test_an_imported_zoom_is_kept_only_where_it_changes(self):
+        data = waypoints.build_kmz(route(points=zoom_points(None, 3, None, 1)), now=NOW)
+        _, _, b = read_kmz_route(data, "x")
+        self.assertEqual([p["zoom"] for p in b["points"]], [None, 3.0, None, 1.0])
+        # Pilot 2 writes the zoom at every point, all 24 mm (the wide camera) here: none kept
+        _, _, b = read_kmz_route(sample("m4e-test-waypoint.kmz"), "x")
+        self.assertEqual({p["zoom"] for p in b["points"]}, {None})
+        # the same zoom again at the next point is the one held
+        again = rezip(data, lambda t: t.replace("<wpml:focalLength>24</wpml:focalLength>", "<wpml:focalLength>72</wpml:focalLength>"))
+        _, _, b = read_kmz_route(again, "x")
+        self.assertEqual([p["zoom"] for p in b["points"]], [None, 3.0, None, None])
+
+    def test_a_route_with_zooms_exports_and_imports_again_unchanged(self):
+        points = zoom_points(None, 3, None, 1.5)
+        points[1].update(pano=True, pano_lens="zoom", shots=[{"heading": 10, "pitch": -20, "zoom": 7}, {"heading": 30, "pitch": -10}])
+        points[2]["shots"] = [{"heading": 0, "pitch": -45, "zoom": 1}]
+        again = TestWaypointRoundTrip.round_trip(self, body(points=points))
+        self.assertEqual([p["zoom"] for p in again["points"]], [None, 3.0, None, 1.5])
+        self.assertEqual([[s["zoom"] for s in p["shots"]] for p in again["points"]], [[], [7.0, None], [1.0], []])
 
 
 class TestWaypointVideo(SimpleTestCase):
