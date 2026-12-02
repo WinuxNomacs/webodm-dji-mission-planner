@@ -74,7 +74,7 @@ Putting a mission on the controller (DJI Fly lists only missions made in it):
 3. Replace that `.kmz` with the downloaded one, renamed to the same name.
 4. Unplug the controller, close DJI Fly and open it again; open the mission and check it before flying.
 
-**Status:** version 2.1.0 (see `CHANGELOG.md`). The planner was moved here from LuxODM, a
+**Status:** version 2.2.0 (see `CHANGELOG.md`). The planner was moved here from LuxODM, a
 fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or later.
 
 **Experimental: use it at your own risk. Check every mission in DJI Pilot 2, FlightHub 2 or DJI Fly before flying it.**
