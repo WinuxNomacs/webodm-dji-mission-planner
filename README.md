@@ -191,8 +191,8 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
   and the lowest branches are at least 3 m above the ground and low bushes, the open space under the trees is kept.
   Where a piece of the route that comes within the margin of the surface keeps the margin from that floor and from
   the branches, all around it, it is purple instead of red (no yellow round it) and counted apart: "passes under trees
-  in 2 places: purple on the map". Flying under a canopy also costs GPS and obstacle sensing: check those stretches
-  on site. Only where the lidar classes vegetation (USGS projects need not; one that does not has no open space) and
+  in 2 places: purple on the map". The lidar is read every meter, so a trunk or a low branch can be missed, and flying
+  under a canopy also costs GPS and obstacle sensing: check those stretches on site (the side panel says so). Only where the lidar classes vegetation (USGS projects need not; one that does not has no open space) and
   the lidar surface is shown (not under a WebODM task's); missions are planned as before, over the top.
 - **Waypoint height labels:** beside each numbered point of a waypoint route, in 2D and 3D, its height above the
   surface right under it (trees and roofs where the lidar surface is built), in the editor's units; red, with a

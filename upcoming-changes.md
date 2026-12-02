@@ -55,6 +55,21 @@ the geoid grid, readable download errors, double downloads, and the remembered m
    after 10; the task list prunes deleted tasks' folders in its request; each task tile checks the task's permission
    in the database. Each is small or a deliberate trade-off (the permission check per tile keeps a task private once
    access to it is withdrawn); revisit if a user meets one.
+7. **Left from the pre-release review of 2026-12-02** (fixed on `review-fixes-2.2.0`: the Gimbal view's lens
+   switches, its head drag, its footprint and stale overlay, the zoom hints after ticking Video, gap tiles never read
+   through a canvas, a pano during the route-wide video warned about, the under-trees line saying to check on site):
+   - why a lidar unit has no open space under trees (`lidar.gaps_note`, written to `gaps.json`) is never shown: a
+     line in the layers panel or the tooltip would tell a user why there is no purple (no trees classed there);
+   - the lidar is read at 1 m, so the open space can miss a thin trunk or a low branch: a finer read of the gap
+     layers, or a wider window for the ceiling, to measure first;
+   - a unit whose gap tiles failed is fetched again on every collision check and hover (a failure is not cached);
+   - deleting a fixed-angle photo row while another field of the point is invalid leaves the point's photos as they
+     were (as typed edits do), so the Gimbal view's photo buttons can refer to the old list until the form is valid;
+   - the thermal camera alone writes payload sub value 2 on every thermal drone, checked only on the M4T (FlightHub
+     2); a sample from another thermal drone confirms it;
+   - after a pano with no photo the planner aims nothing again, as FlightHub 2's and Pilot 2's samples with a pano at
+     a middle point do (Pilot 2's TestWaypointRoute aims again after one at its last point): whether the interval
+     photos or a video after it are taken at the pano's last aim is unchecked in flight.
 
 **Done**
 - **Phase 35: camera zoom at a waypoint** (2026-12-02, `phase-35-zoom`): `drones.json` and `missions/drones.py` (a

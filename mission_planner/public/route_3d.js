@@ -242,13 +242,14 @@
         function places(n, colour) { return n + (n === 1 ? " place" : " places") + ": " + colour + " on the map."; }
         var said = system === "imperial" ? Math.round(margin * M_TO_FT) + " ft" : (Math.round(margin * 10) / 10) + " m";
         var trees = under > 0 ? "passes under trees in " + places(under, "purple") : "";
+        var check = under > 0 ? " Check them on site: the lidar, read every meter, can miss a trunk or a low branch." : "";
         var text;
         if (count) {
             text = (margin > 0 ? "The route comes within " + said + " of the surface in " : "The route goes into the surface in ") +
-                places(count, "red") + (trees ? " It " + trees : "");
+                places(count, "red") + (trees ? " It " + trees : "") + check;
         } else {
             text = margin > 0 ? "The route stays at least " + said + " above the surface" : "The route stays above the surface";
-            text += trees ? ", but " + trees : ".";
+            text += trees ? ", but " + trees + check : ".";
         }
         return {text: text, hit: count > 0, under: under > 0};
     }

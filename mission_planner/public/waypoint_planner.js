@@ -1291,7 +1291,7 @@
         if (!e.target.checked || !state.points.some(function (p) { return p.video; })) return;
         state.points = state.points.map(function (p) { return p.video ? Object.assign({}, p, {video: null}) : p; });
         showPoints();
-        if (state.selected !== null) form.writePoint(state.points[state.selected]);
+        if (state.selected !== null) writePointForm(state.selected);
         pointsEdited();
         setDirty(true);
         schedulePlan();

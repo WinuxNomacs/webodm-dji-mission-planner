@@ -826,10 +826,11 @@ def mission_warnings(s):
     if pilot2_form(s):
         warnings.append("The route is flown on GPS positioning, without RTK: the aircraft can be a meter or more from "
                         "the points, and its height off by more; keep a margin from what it circles")
-    for start, end in video_segments(s):
-        for n in range(start + 1, end + 1):     # at its stop point the video stops before the pano
-            if s.points[n - 1].pano and n - 1 < end:
-                warnings.append("A pano at point %d is taken while recording: the video may pause for it" % n)
+    recorded = [range(len(s.points) - 1)] if s.video else [range(start, end) for start, end in video_segments(s)]
+    for during in recorded:             # at its stop point the video stops before the pano
+        for i in during:
+            if s.points[i].pano:
+                warnings.append("A pano at point %d is taken while recording: the video may pause for it" % (i + 1))
     if s.rth_height < highest + 10:
         warnings.append("The return height (%g m) is not well above the flight height (%g m)" % (s.rth_height, highest))
     return warnings
