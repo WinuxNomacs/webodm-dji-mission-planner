@@ -10,9 +10,10 @@ to its title.
 
 Chosen by the user from Phase 31's findings (2026-12-01), in this order; each planned with the user before it is built
 (the findings table in Phase 31's section has what each needs):
-1. **Phase 35: Camera Zoom at a waypoint**: a focal length per point on the zoom camera, the Gimbal view's frame
-   narrowing to it; the zoom cameras in `drones.json`, and the pano's Wide/Zoom choice (Phase 32, decision 3; a zoom
-   pano adds 210 s).
+1. **Phase 35: Camera Zoom at a waypoint** (planned 2026-12-02): a zoom factor per point, held until changed, and
+   per fixed-angle photo; the Gimbal view and the map's footprint narrowing to it; the zoom cameras of every drone
+   that has one in `drones.json`; the pano's Wide/Zoom choice (a zoom pano adds 210 s). Built from DJI's docs, no
+   zoomed sample in hand: see its section.
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
 commits, then make it public.
@@ -1398,6 +1399,70 @@ AWS's terrain), the cap, the states, the collisions, the Pointer, `datum_check` 
 for the fallback. The UK: England now; Scotland, Wales and Northern Ireland under Later, to be vetted. Not a question
 (follows Phase 5): Canada's DSM, not its DTM, as for the US; the bare-earth model would have routes fly closer to
 trees than set.
+
+## Phase 35: Camera Zoom at a waypoint (requested 2026-12-01, planned 2026-12-02)
+
+**Why** (the user, 2026-12-01, from Phase 31's findings): FlightHub 2 and Pilot 2 set the camera's zoom at a waypoint
+(Camera Zoom) and take a pano on the zoom lens; the planner drops a point's `zoom` on import, writes none, and
+refuses a zoom pano and a zoomed fixed-angle photo.
+
+**Checked first** (2026-12-02):
+- Every sample in hand writes `zoom` (`focalLength`, `isUseFocalFactor` 0, `payloadPositionIndex` 0) with 24 at
+  every point that has one: Pilot 2's waypoint, POI and area-waypoint samples, the M4E's, and the user's FlightHub 2
+  pano and fixed-angle samples. 24 is the M4T's and M4E's wide camera in 35 mm equivalent (their real lenses are
+  6.7 and 12.3 mm), so `focalLength` reads as a 35 mm equivalent; no file in hand has another value.
+- DJI's WPML reference (`40.common-element.md`, its repo, read 2026-12-02): `zoom` has `payloadPositionIndex` and
+  `focalLength` (float, mm, > 0) only; `isUseFocalFactor` is not documented. `orientedShoot` has its own
+  `focalLength` ("Zoom focal length"); the lens names for storing photos are `zoom`, `wide`, `ir` (and `visable`,
+  which the M4 and the planner write for the wide camera).
+- The zoom pano is known in full: the user's `m4t-wp-pano-zoom.kmz` differs from the wide pano only in
+  `payloadLensIndex` `zoom`, and the app's time is 210 s against 50 s (Phase 32).
+- Not known, and guessed from the docs (decision 1): whether Pilot 2 writes the equivalent focal length for a zoom
+  (72 for 3x) or the real one; whether a zoomed photo needs the zoom lens in `imageFormat` / the photo's
+  `payloadLensIndex`, and what the M4 calls it there; what `isUseFocalFactor` 1 means; how long a zoom takes.
+- The editor today: the Gimbal view is square, its field of view the wide camera's width (`gimbal_view.js`
+  `squareFov`), with the wide and thermal frames drawn in it; the map's photo footprint uses the same camera.
+
+**Decided** (the user, 2026-12-02):
+1. Build it all from DJI's docs now, without a zoomed sample: `focalLength` is the 35 mm equivalent (1x = the wide
+   camera's equivalent), unchecked until a sample or a flight.
+2. A zoom is entered as a factor ("3x"), its equivalent focal length shown beside it ("72 mm").
+3. A point's zoom holds until changed, as a heading under "manually": a point with no zoom of its own keeps the last
+   one set, and the Gimbal view shows the held zoom.
+4. Every drone with a zoom camera gets it in `drones.json`, from DJI's spec pages (unchecked against any file but the
+   M4T's 24 mm).
+
+**Design** (the calls not asked are marked "mine"):
+- `drones.json`: a camera `zoom` per drone that has one (Pilot 2 drones and payloads only): its label, the range of
+  zoom factors offered (1x to the spec's maximum, hybrid included), its equivalent focal lengths, and the source.
+  The wide camera's equivalent is the 1x (`wide_focal_length`, Phase 34). DJI Fly drones get no zoom (mine: the planner's
+  DJI Fly files write no zoom, and whether DJI Fly reads one is unknown, Phase 15d).
+- Point panel: "Zoom" beside Heading and Pitch, a factor (blank = held), with "72 mm" after it and the held value as
+  its placeholder; hidden for drones without a zoom camera. Each fixed-angle photo row gets its own Zoom (blank = the
+  point's held zoom; mine: `orientedShoot` carries its own focal length).
+- Gimbal view: its field of view narrows to the zoom (the wide camera's width divided by the factor, so the frame
+  fills the view as today), the frame labelled with the factor; the wheel still tilts, and zoom is typed (mine: the
+  wheel already sets the pitch's source, Phase 29). The map's photo footprint narrows the same way.
+- Export: at a point whose zoom differs from the one held before it, `zoom` with `focalLength` = factor x the wide
+  equivalent (rounded to 0.1 mm), `isUseFocalFactor` 0, in the point's group after the aim; no `zoom` where the zoom
+  is held (the aircraft keeps it). A fixed-angle photo writes its own focal length; if any differs from the point's,
+  `zoom` back to the point's held zoom is written after them (with the re-aim, Phase 34). A point zoomed past 1x
+  takes its photo with the zoom lens added to the photo's lenses (mine, unchecked: docs only).
+- Pano: "360 pano" gains Wide / Zoom on drones with a zoom camera; Zoom writes `payloadLensIndex` `zoom`, and the
+  time adds 210 s instead of 50 (the M4T's, assumed for the others).
+- Import: a `zoom` whose focal length is not the wide equivalent becomes the point's zoom (factor, rounded to 0.1);
+  one equal to the held zoom is dropped; a zoom pano and a fixed-angle photo at another focal length are read
+  instead of refused; a focal length outside the drone's range is refused with the reason.
+- Checks (server): a zoom on a drone without a zoom camera, or outside its range, refused with the reason; DJI Fly
+  refuses a zoom.
+- Flight time: a zoom adds nothing (not measured; to check against a sample).
+- KML: the zoom is left out (path only).
+
+**Tests**: Python: the export's `zoom` at points that change it and not where it is held, the zoom back after a
+zoomed fixed-angle photo, the zoom pano (golden against `m4t-wp-pano-zoom.kmz`'s group), the import of the zoom pano
+sample and of a rebuilt zoomed route (round trip), the range checks, DJI Fly refused; Jest: the form's Zoom and its
+mm, the held placeholder, the shot rows' Zoom, the Gimbal view's narrowed field of view; the live check: set a zoom,
+see the view narrow, download and read the actions, import the zoom pano sample.
 
 ## Phase 34: Take Photo (Fixed Angle) at a waypoint (requested 2026-12-01, planned the same day)
 
