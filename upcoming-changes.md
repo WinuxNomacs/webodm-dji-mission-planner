@@ -10,10 +10,8 @@ to its title.
 
 Chosen by the user from Phase 31's findings (2026-12-01), in this order; each planned with the user before it is built
 (the findings table in Phase 31's section has what each needs):
-1. **Phase 35: Camera Zoom at a waypoint** (planned 2026-12-02): a zoom factor per point, held until changed, and
-   per fixed-angle photo; the Gimbal view and the map's footprint narrowing to it; the zoom cameras of every drone
-   that has one in `drones.json`; the pano's Wide/Zoom choice (a zoom pano adds 210 s). Built from DJI's docs, no
-   zoomed sample in hand: see its section.
+Empty: Phase 31's chosen actions are all built. Next candidates (Phase 31's table): interval photos over part of
+the route and Create Folder, each needing a sample first.
 
 Left to the user (Phase 18): ask GitHub Support to garbage-collect the repo and drop cached views of the replaced
 commits, then make it public.
@@ -59,6 +57,12 @@ the geoid grid, readable download errors, double downloads, and the remembered m
    access to it is withdrawn); revisit if a user meets one.
 
 **Done**
+- **Phase 35: camera zoom at a waypoint** (2026-12-02, `phase-35-zoom`): `drones.json` and `missions/drones.py` (a
+  drone's `zoom`), `missions/waypoints.py` (`Point.zoom`, `Point.pano_lens`, `Shot.zoom`, `check_zooms`, `held_zoom`,
+  `zoom_change`, `zoom_action`, `PANO_TIME` by camera), `missions/kmz_import.py` (`zoom` read, zoom pano and zoomed
+  photos imported); the editor (`planner_core.js` `zoomOf`, `heldZoom`, `parseZoom`, `waypoint_form.js` the Zoom
+  field, its hints and the shot rows' Zoom, `gimbal_view.js` `zoomCameras`, `waypoint_planner.js`), the template and
+  CSS. Tests: `test_mission_waypoints.TestWaypointZoom`, `test_drones`, Jest; live check `zoom_check.js`.
 - **Phase 34: fixed-angle photos at a waypoint** (2026-12-01, `phase-34-fixed-angle`): `missions/waypoints.py`
   (`Point.shots`, `Shot`, `shots_of`, `oriented_shoot`, `held_heading`, `wide_focal_length`, `check_stops`),
   `missions/kmz_import.py` (`orientedShoot` read as a shot), `missions/djifly.py`, `api.py` (the summary's `shots`);
@@ -1463,6 +1467,28 @@ zoomed fixed-angle photo, the zoom pano (golden against `m4t-wp-pano-zoom.kmz`'s
 sample and of a rebuilt zoomed route (round trip), the range checks, DJI Fly refused; Jest: the form's Zoom and its
 mm, the held placeholder, the shot rows' Zoom, the Gimbal view's narrowed field of view; the live check: set a zoom,
 see the view narrow, download and read the actions, import the zoom pano sample.
+
+**Built** (2026-12-02):
+- As designed, with these changes:
+  - The photo's lenses are left as the route's: no `zoom` lens is added to a zoomed photo (the plan's "mine"). No
+    sample shows what the M4 calls its zoom lens in `imageFormat`, and an unknown name could make the app refuse the
+    whole mission; the zoom action itself sets the camera.
+  - The Gimbal view's line names the zoom ("zoom 3x"); the frame itself is not labelled. The thermal frame is left
+    out once it covers the whole zoomed view (the thermal camera does not zoom).
+  - The import drops a 1x zoom at the first point (the apps write 24 mm at every point), so wide-only missions import
+    as before.
+- The zoom cameras (DJI's spec pages and spec sheets, read 2026-12-02 by a research agent; the sources are in each
+  entry's `source`): Matrice 4T/4E/4D/4TD 112x (tele 168 mm, digital 16x), Mavic 3E/3T and Matrice 3D/3TD 56x (tele
+  162 mm, digital 8x), Matrice 30/30T 200x, H20/H20T 200x, H20N 128x (its wide camera about 29 mm), H30/H30T 400x; the
+  Mavic 3M has none. DJI counts these factors from the wide camera's 24 mm (H20 556.2 / 24 = 23x, H30 809.3 / 24 = 34x).
+  DJI publishes no physical focal length for the M4, Mavic 3 Enterprise or M3D tele cameras; the M30's optical range
+  differs between its spec page (113-405 mm) and its FAQ (5x-16x). The M4's medium tele became 70 mm with aircraft
+  firmware v14.01.00.03 (2025-06-10).
+- Not checked: whether Pilot 2 writes a zoom's focal length as the 35 mm equivalent (assumed, decision 1), whether
+  it flies these files, and how long a zoom takes (none counted). A sample with a point at 3x or 7x settles the
+  first.
+- Checks: Django 805 (16 new) with WebODM's plugin tests, Jest 573 (10 new), ESLint, Ruff; the live check, every
+  check passed (the footprint straight down 9.0 times smaller at 3x); its routes deleted.
 
 ## Phase 34: Take Photo (Fixed Angle) at a waypoint (requested 2026-12-01, planned the same day)
 

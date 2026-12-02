@@ -24,11 +24,11 @@
         collision_margin: {id: "mp-collision-margin", unit: "length"}
     };
 
-    // The selected point's fields; height is a length, the rest degrees, seconds and a switch
+    // The selected point's fields; height is a length, the rest degrees, seconds, a zoom factor, switches and choices
     var POINT_FIELDS = {
         height: {id: "mp-point-height", unit: "length"}, heading: {id: "mp-point-heading"}, pitch: {id: "mp-point-pitch"},
-        hover: {id: "mp-point-hover"}, photo: {id: "mp-point-photo", checkbox: true}, pano: {id: "mp-point-pano", checkbox: true},
-        video: {id: "mp-point-video"}
+        hover: {id: "mp-point-hover"}, zoom: {id: "mp-point-zoom"}, photo: {id: "mp-point-photo", checkbox: true},
+        pano: {id: "mp-point-pano", checkbox: true}, pano_lens: {id: "mp-point-pano-lens"}, video: {id: "mp-point-video"}
     };
 
     // A POI route's shape (settings.shape, without the drawn outline, which the planner keeps): the kind buttons have
@@ -67,6 +67,8 @@
         model = model || "m4t";
         var cameras = Object.keys(Core.GSD_PER_M_BY_MODEL[model]);
         var unitSystem = "metric";
+        // the zoom the camera holds on reaching the selected point, before its own (null: as it is), for the hints
+        var zoomBefore = null;
 
         function intervalUnit(unit) {
             if (unit !== "interval") return unit;
@@ -171,21 +173,38 @@
             refresh();
         }
 
-        // The selected point, in metric like read(): {height, heading, pitch, hover: text, photo, pano: "true"/"false",
-        // video: ""/"start"/"stop", shots: [{heading, pitch} as text]}
+        // The selected point, in metric like read(): {height, heading, pitch, hover, zoom: text, photo, pano:
+        // "true"/"false", pano_lens: "wide"/"zoom", video: ""/"start"/"stop", shots: [{heading, pitch, zoom} as text]}
         function readPoint() {
             var values = readFields(POINT_FIELDS);
             values.shots = shotRows().map(function (row) {
-                return {heading: row.querySelector(".mp-shot-heading").value, pitch: row.querySelector(".mp-shot-pitch").value};
+                return {heading: row.querySelector(".mp-shot-heading").value, pitch: row.querySelector(".mp-shot-pitch").value,
+                        zoom: row.querySelector(".mp-shot-zoom").value};
             });
             return values;
         }
 
-        function writePoint(point) {
+        // before: the zoom the camera holds on reaching the point (Core.heldZoom of the point before it; null: none set)
+        function writePoint(point, before) {
+            zoomBefore = before === undefined ? null : before;
             writeFields(POINT_FIELDS, {height: point.height, heading: point.heading, pitch: point.pitch,
-                                       hover: point.hover ? point.hover : "", photo: point.photo, pano: !!point.pano,
+                                       hover: point.hover ? point.hover : "", zoom: point.zoom === undefined ? null : point.zoom,
+                                       photo: point.photo, pano: !!point.pano, pano_lens: point.pano_lens === "zoom" ? "zoom" : "wide",
                                        video: point.video || ""});
             writeShots(point.shots || []);
+        }
+
+        // The zoom's hints: the held zoom as the point's placeholder, the focal length of the zoom the point takes its
+        // photos at beside it, and that zoom as the placeholder of each fixed-angle photo's (blank: the point's)
+        function zoomHints() {
+            var input = el("mp-point-zoom");
+            if (!input || !Core.zoomOf(model)) return;
+            var typed = parseFloat(input.value), zoom = isFinite(typed) && typed >= Core.MIN_ZOOM ? typed : zoomBefore;
+            input.placeholder = zoomBefore === null ? "unchanged" : Core.zoomText(zoomBefore) + " (held)";
+            setText("mp-point-zoom-mm", Core.zoomFocalText(zoom === null ? Core.MIN_ZOOM : zoom, model));
+            shotRows().forEach(function (row) {
+                row.querySelector(".mp-shot-zoom").placeholder = Core.zoomText(zoom === null ? Core.MIN_ZOOM : zoom);
+            });
         }
 
         // -- the point's fixed-angle photos: a row each (its number, heading and pitch, a delete button) ----------------
@@ -198,6 +217,7 @@
             row.innerHTML = '<span class="mp-shot-n"></span>' +
                 '<input type="number" step="any" class="form-control input-sm mp-shot-heading" title="Heading (degrees from north: the aircraft turns to it)">' +
                 '<input type="number" step="any" class="form-control input-sm mp-shot-pitch" title="Gimbal pitch (degrees, -90 straight down)">' +
+                '<input type="number" step="0.1" min="1" class="form-control input-sm mp-shot-zoom" title="Zoom (1x the wide camera; empty: the point\'s)">' +
                 '<button type="button" class="btn btn-default btn-xs mp-shot-delete" title="Remove this photo"><i class="fa fa-trash"></i></button>';
             numberRow(row, k);
             return row;
@@ -208,9 +228,10 @@
             row.querySelector(".mp-shot-n").textContent = String(k + 1);
             row.querySelector(".mp-shot-heading").setAttribute("aria-label", "Heading of fixed-angle photo " + (k + 1));
             row.querySelector(".mp-shot-pitch").setAttribute("aria-label", "Pitch of fixed-angle photo " + (k + 1));
+            row.querySelector(".mp-shot-zoom").setAttribute("aria-label", "Zoom of fixed-angle photo " + (k + 1));
         }
 
-        // The rows for these shots ({heading, pitch} numbers): kept while their count is the same (the Gimbal view
+        // The rows for these shots ({heading, pitch, zoom} numbers): kept while their count is the same (the Gimbal view
         // writes them as it is dragged), else made again
         function writeShots(shots) {
             var list = shotList();
@@ -223,8 +244,10 @@
             shots.forEach(function (shot, k) {
                 rows[k].querySelector(".mp-shot-heading").value = String(shot.heading);
                 rows[k].querySelector(".mp-shot-pitch").value = String(shot.pitch);
+                rows[k].querySelector(".mp-shot-zoom").value = shot.zoom === null || shot.zoom === undefined ? "" : String(shot.zoom);
             });
             shotsShown();
+            zoomHints();
         }
 
         // The column names show over the rows, and Add is off at the limit
@@ -273,7 +296,10 @@
             changed();
         });
         el("mp-form").addEventListener("change", function () { refresh(); changed(); });
-        el("mp-point-form").addEventListener("input", pointChanged);
+        el("mp-point-form").addEventListener("input", function (e) {
+            if (e.target.id === "mp-point-zoom") zoomHints();
+            pointChanged();
+        });
         el("mp-point-form").addEventListener("change", pointChanged);
         if (shotList()) {
             shotList().addEventListener("focusin", function (e) {

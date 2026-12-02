@@ -17,6 +17,9 @@ Each entry, by model key:
 - realtime_follow: whether AGL area and linear routes may use the aircraft's real-time terrain follow; without it they
   fly over the terrain model embedded in the mission
 - max_speed: (optional) the fastest the mission may fly, m/s
+- zoom: (optional, Pilot 2 models) the zoom camera: its label and the largest zoom it offers ("max", hybrid zoom
+  included), as a factor of the wide camera's 35 mm equivalent focal length (1x); "lens", when given, the name the
+  mission file uses for it (else "zoom"), and its source
 - source: where the numbers come from
 """
 import json
@@ -29,7 +32,10 @@ ROUTE_TYPES = ("area", "linear", "waypoint", "slope", "geometric")
 
 # focal_mm and sensor sizes in millimeters; the sensor width runs across the flight lines, its height along them
 Camera = namedtuple("Camera", "key label focal_mm sensor_w_mm sensor_h_mm px_w px_h lens", defaults=(None,))
-Drone = namedtuple("Drone", "key label name app drone payload payload_sub cameras route_types realtime_follow max_speed source")
+Drone = namedtuple("Drone", "key label name app drone payload payload_sub cameras route_types realtime_follow max_speed source "
+                             "zoom", defaults=(None,))
+# max: the largest zoom factor (1x: the wide camera's 35 mm equivalent focal length)
+Zoom = namedtuple("Zoom", "label max lens source")
 
 
 class RegistryError(Exception):
@@ -77,8 +83,17 @@ def _drone(key, d):
         payload = (None if d["app"] == "djifly" and d["payload"] is None
                    else _number(d["payload"], where + " payload", integer=True))
         max_speed = None if d.get("max_speed") is None else _number(d["max_speed"], where + " max_speed")
+        zoom = None
+        if d.get("zoom") is not None:
+            z = d["zoom"]
+            if d["app"] != "pilot2":
+                raise RegistryError("%s has a zoom camera, which only Pilot 2 missions set" % where)
+            zoom = Zoom(str(z["label"]), _number(z["max"], where + " zoom max"), str(z.get("lens", "zoom")),
+                        str(z.get("source", "")))
+            if zoom.max <= 1:
+                raise RegistryError("%s zoom max must be more than 1" % where)
         return Drone(key, str(d["label"]), str(d["name"]), d["app"], drone, payload, payload_sub, cameras, route_types,
-                     d["realtime_follow"], max_speed, str(d.get("source", "")))
+                     d["realtime_follow"], max_speed, str(d.get("source", "")), zoom)
     except (KeyError, TypeError) as e:
         raise RegistryError("%s is incomplete: %r" % (where, e))
 

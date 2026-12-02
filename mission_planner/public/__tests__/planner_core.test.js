@@ -612,15 +612,15 @@ describe("waypoint routes", () => {
 
     it("reads a point's settings, blank meaning the route's", () => {
         expect(Core.parsePointForm({height: "", heading: "", pitch: "", hover: "", photo: false}, "alt"))
-            .toEqual({ok: true, errors: {}, values: {height: null, heading: null, pitch: null, hover: 0, photo: false, pano: false, video: null, shots: []}});
+            .toEqual({ok: true, errors: {}, values: {height: null, heading: null, pitch: null, hover: 0, photo: false, pano: false, pano_lens: "wide", video: null, shots: [], zoom: null}});
         expect(Core.parsePointForm({height: "30", heading: "270", pitch: "-45", hover: "5", photo: true, pano: "true", video: "start"}, "alt").values)
-            .toEqual({height: 30, heading: -90, pitch: -45, hover: 5, photo: true, pano: true, video: "start", shots: []});
+            .toEqual({height: 30, heading: -90, pitch: -45, hover: 5, photo: true, pano: true, pano_lens: "wide", video: "start", shots: [], zoom: null});
     });
 
     it("reads a point's fixed-angle photos, each with both its angles in range", () => {
         const parse = shots => Core.parsePointForm({height: "", heading: "", pitch: "", hover: "", photo: false, shots}, "alt");
         expect(parse([{heading: "270", pitch: "-12.5"}, {heading: "10", pitch: "35"}]).values.shots)
-            .toEqual([{heading: -90, pitch: -12.5}, {heading: 10, pitch: 35}]);
+            .toEqual([{heading: -90, pitch: -12.5, zoom: null}, {heading: 10, pitch: 35, zoom: null}]);
         expect(parse([{heading: "10", pitch: "0"}, {heading: "", pitch: "0"}]).errors.shots).toBe("The heading of fixed-angle photo 2 must be a number of degrees");
         expect(parse([{heading: "10", pitch: "-91"}]).errors.shots).toBe("The pitch of fixed-angle photo 1 must be between -90 and 35 degrees");
         expect(parse([{heading: "10", pitch: ""}]).ok).toBe(false);
@@ -632,7 +632,7 @@ describe("waypoint routes", () => {
         const points = [Core.newPoint(50, 6), Object.assign(Core.newPoint(50.001, 6), {shots: [{heading: 10, pitch: -20}]})];
         delete points[0].shots;
         expect(Core.waypointRequestBody(points, Core.WAYPOINT_DEFAULTS, [50, 6], "m4t").points.map(p => p.shots))
-            .toEqual([[], [{heading: 10, pitch: -20}]]);
+            .toEqual([[], [{heading: 10, pitch: -20, zoom: null}]]);
     });
 
     it("starts a new point without a pano, and sends a point's pano to the server", () => {
@@ -710,7 +710,7 @@ describe("waypoint routes", () => {
     it("builds the request body, with only the aircraft's lenses", () => {
         const body = Core.waypointRequestBody(two, Core.WAYPOINT_DEFAULTS, [50, 6], "m4e");
         expect(body).toMatchObject({route_type: "waypoint", model: "m4e", cameras: ["visable"], height: 50, takeoff_ref_point: null});
-        expect(body.points[0]).toEqual({lat: 50, lon: 6, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null, pano: false, video: null, shots: []});
+        expect(body.points[0]).toEqual({lat: 50, lon: 6, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null, pano: false, video: null, shots: [], zoom: null, pano_lens: "wide"});
         expect(body.takeoff_ellipsoidal_height).toBeUndefined();
     });
 
@@ -767,6 +767,46 @@ describe("waypoint routes", () => {
         const panos = Core.waypointSummaryRows({points: 4, photos: 2, panos: 1, speed: 5, length: 141.48, duration: 99.3});
         expect(panos.map(r => r.label)).toEqual(["Points", "Photos", "360 panos", "Speed", "Flight"]);
         expect(panos[2].value).toBe("1");
+    });
+});
+
+describe("the zoom at a waypoint", () => {
+    it("knows each aircraft's zoom camera, none for DJI Fly drones and the Mavic 3M", () => {
+        expect(Core.zoomOf("m4t").max).toBe(112);
+        expect(Core.zoomOf("m350-h30").max).toBe(400);
+        expect(Core.zoomOf("m3m")).toBe(null);
+        expect(Core.zoomOf("air3")).toBe(null);
+    });
+
+    it("writes a factor as the focal length the mission takes: the wide camera's 35 mm equivalent times it", () => {
+        expect(Core.wideFocalLength("m4t")).toBe(24);
+        expect(Core.zoomFocalText(3, "m4t")).toBe("72 mm");
+        expect(Core.zoomFocalText(2.5, "m4t")).toBe("60 mm");
+        expect(Core.zoomText(3)).toBe("3x");
+    });
+
+    it("holds a zoom from the point that sets it to the next that sets another", () => {
+        const pts = [{zoom: null}, {zoom: 3}, {zoom: null}, {zoom: 1}, {zoom: null}];
+        expect([0, 1, 2, 3, 4].map(i => Core.heldZoom(pts, i))).toEqual([null, 3, 3, 1, 1]);
+        expect(Core.heldZoom(pts, -1)).toBe(null);
+    });
+
+    it("reads a point's zoom and its photos' within the aircraft's range, blank meaning the one held", () => {
+        const form = {zoom: "3x", pano: "true", pano_lens: "zoom", shots: [{heading: "0", pitch: "-10", zoom: "7"}, {heading: "0", pitch: "-10", zoom: ""}]};
+        const v = Core.parsePointForm(form, "alt", 112).values;
+        expect([v.zoom, v.pano_lens, v.shots.map(s => s.zoom)]).toEqual([3, "zoom", [7, null]]);
+        expect(Core.parsePointForm({zoom: "200"}, "alt", 112).errors.zoom).toBe("The zoom of the point must be between 1x and 112x");
+        expect(Core.parsePointForm({zoom: "0.5"}, "alt", 112).errors.zoom).toMatch(/between 1x/);
+        expect(Core.parsePointForm({zoom: "2"}, "alt", null).errors.zoom).toBe("This aircraft has no zoom camera: clear the zoom of the point");
+        expect(Core.parsePointForm({shots: [{heading: "0", pitch: "0", zoom: "500"}]}, "alt", 112).errors.shots).toBe("The zoom of fixed-angle photo 1 must be between 1x and 112x");
+        expect(Core.parsePointForm({pano: "true", pano_lens: "zoom"}, "alt", null).errors.pano).toMatch(/no zoom camera/);
+    });
+
+    it("sends the zoom, the pano's camera and each photo's zoom", () => {
+        const pts = [Object.assign(Core.newPoint(50, 6), {zoom: 3, pano: true, pano_lens: "zoom", shots: [{heading: 0, pitch: 0, zoom: 7}]}),
+                     {lat: 50.001, lon: 6, shots: [{heading: 1, pitch: 2}]}];
+        const body = Core.waypointRequestBody(pts, Core.WAYPOINT_DEFAULTS, null, "m4t");
+        expect(body.points.map(p => [p.zoom, p.pano_lens, p.shots.map(s => s.zoom)])).toEqual([[3, "zoom", [7]], [null, "wide", [null]]]);
     });
 });
 

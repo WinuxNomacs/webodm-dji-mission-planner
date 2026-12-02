@@ -54,7 +54,7 @@ const HTML = `
 <form id="mp-point-form">
   <label id="mp-point-height-label"></label><input id="mp-point-height">
   <div id="mp-point-heading-row"><input id="mp-point-heading"></div>
-  <input id="mp-point-pitch"><input id="mp-point-hover"><input type="checkbox" id="mp-point-photo"><input type="checkbox" id="mp-point-pano"><div id="mp-point-video-row"><select id="mp-point-video"><option value=""></option><option value="start"></option><option value="stop"></option></select></div>
+  <input id="mp-point-pitch"><input id="mp-point-hover"><input type="checkbox" id="mp-point-photo"><input id="mp-point-zoom"><span id="mp-point-zoom-mm"></span><input type="checkbox" id="mp-point-pano"><select id="mp-point-pano-lens"><option value="wide"></option><option value="zoom"></option></select><div id="mp-point-video-row"><select id="mp-point-video"><option value=""></option><option value="start"></option><option value="stop"></option></select></div>
   <div id="mp-point-shots-block"><button type="button" id="mp-point-shot-add">Add</button><div id="mp-point-shots-cols" hidden></div><div id="mp-point-shots"></div></div>
 </form>`;
 
@@ -167,13 +167,13 @@ describe("the selected point", () => {
     it("writes a point and reads it back as the core's point form takes it", () => {
         form.writePoint({lat: 1, lon: 2, height: 80, heading: -30, pitch: -45, photo: true, hover: 5, ground: null, pano: true, video: "stop"});
         const p = form.readPoint();
-        expect(p).toEqual({height: "80", heading: "-30", pitch: "-45", hover: "5", photo: "true", pano: "true", video: "stop", shots: []});
-        expect(Core.parsePointForm(p, "alt").values).toEqual({height: 80, heading: -30, pitch: -45, hover: 5, photo: true, pano: true, video: "stop", shots: []});
+        expect(p).toEqual({height: "80", heading: "-30", pitch: "-45", hover: "5", zoom: "", photo: "true", pano: "true", pano_lens: "wide", video: "stop", shots: []});
+        expect(Core.parsePointForm(p, "alt").values).toEqual({height: 80, heading: -30, pitch: -45, hover: 5, zoom: null, photo: true, pano: true, pano_lens: "wide", video: "stop", shots: []});
     });
 
     it("leaves blank what the point takes from the route", () => {
         form.writePoint(Core.newPoint(1, 2));
-        expect(form.readPoint()).toEqual({height: "", heading: "", pitch: "", hover: "", photo: "false", pano: "false", video: "", shots: []});
+        expect(form.readPoint()).toEqual({height: "", heading: "", pitch: "", hover: "", zoom: "", photo: "false", pano: "false", pano_lens: "wide", video: "", shots: []});
     });
 
     it("announces a change of the point, not of the route", () => {
@@ -191,8 +191,8 @@ describe("the point's fixed-angle photos", () => {
         form.writePoint({height: null, heading: null, pitch: null, hover: 0, photo: false, shots});
         expect(rows().map(r => r.querySelector(".mp-shot-n").textContent)).toEqual(["1", "2"]);
         expect($("mp-point-shots-cols").hidden).toBe(false);
-        expect(form.readPoint().shots).toEqual([{heading: "10", pitch: "-20"}, {heading: "-90.5", pitch: "0"}]);
-        expect(Core.parsePointForm(form.readPoint(), "alt").values.shots).toEqual(shots);
+        expect(form.readPoint().shots).toEqual([{heading: "10", pitch: "-20", zoom: ""}, {heading: "-90.5", pitch: "0", zoom: ""}]);
+        expect(Core.parsePointForm(form.readPoint(), "alt").values.shots).toEqual(shots.map(s => ({...s, zoom: null})));
         form.writePoint({height: null, heading: null, pitch: null, hover: 0, photo: false});
         expect(rows()).toHaveLength(0);
         expect($("mp-point-shots-cols").hidden).toBe(true);
@@ -215,7 +215,7 @@ describe("the point's fixed-angle photos", () => {
         heading.dispatchEvent(new FocusEvent("focusin", {bubbles: true}));
         rows()[0].querySelector(".mp-shot-delete").dispatchEvent(new MouseEvent("click", {bubbles: true}));
         expect(rows().map(r => r.querySelector(".mp-shot-n").textContent)).toEqual(["1"]);
-        expect(form.readPoint().shots).toEqual([{heading: "45", pitch: "0"}]);
+        expect(form.readPoint().shots).toEqual([{heading: "45", pitch: "0", zoom: ""}]);
         expect(pointChanges).toBe(2);
         click("mp-point-shot-add");
         expect(hooks).toEqual([["focus", 1], ["deleted", 0], ["add"]]);
@@ -230,6 +230,32 @@ describe("the point's fixed-angle photos", () => {
         expect($("mp-point-shot-add").disabled).toBe(false);
         form.writePoint({shots: Array(Core.MAX_SHOTS).fill(shots[0])});
         expect($("mp-point-shot-add").disabled).toBe(true);
+    });
+});
+
+describe("the zoom at the selected point", () => {
+    it("shows the held zoom as the point's placeholder and the focal length of the zoom its photos are taken at", () => {
+        make("m4t");
+        form.writePoint({height: null, heading: null, pitch: null, hover: 0, photo: false, zoom: null, shots: [{heading: 0, pitch: 0, zoom: null}]}, 3);
+        expect($("mp-point-zoom").placeholder).toBe("3x (held)");
+        expect($("mp-point-zoom-mm").textContent).toBe("72 mm");
+        expect(document.querySelector(".mp-shot-zoom").placeholder).toBe("3x");
+        type("mp-point-zoom", "7");
+        expect($("mp-point-zoom-mm").textContent).toBe("168 mm");
+        expect(document.querySelector(".mp-shot-zoom").placeholder).toBe("7x");
+        expect(form.readPoint().zoom).toBe("7");
+    });
+
+    it("says unchanged and 1x before any point sets a zoom, and writes the point's and its photos' own", () => {
+        make("m4t");
+        form.writePoint({height: null, heading: null, pitch: null, hover: 0, photo: false, zoom: 2, pano: true, pano_lens: "zoom",
+                         shots: [{heading: 0, pitch: 0, zoom: 5}]});
+        expect($("mp-point-zoom").placeholder).toBe("unchanged");
+        expect($("mp-point-zoom").value).toBe("2");
+        expect($("mp-point-pano-lens").value).toBe("zoom");
+        expect(form.readPoint().shots[0].zoom).toBe("5");
+        form.writePoint({height: null, heading: null, pitch: null, hover: 0, photo: false, zoom: null, shots: []});
+        expect($("mp-point-zoom-mm").textContent).toBe("24 mm");
     });
 });
 
@@ -261,7 +287,7 @@ describe("units", () => {
     it("leave degrees and seconds as they are", () => {
         form.writePoint({height: null, heading: 90, pitch: -60, photo: false, hover: 4});
         form.setUnits("imperial");
-        expect(form.readPoint()).toEqual({height: "", heading: "90", pitch: "-60", hover: "4", photo: "false", pano: "false", video: "", shots: []});
+        expect(form.readPoint()).toEqual({height: "", heading: "90", pitch: "-60", hover: "4", zoom: "", photo: "false", pano: "false", pano_lens: "wide", video: "", shots: []});
     });
 });
 

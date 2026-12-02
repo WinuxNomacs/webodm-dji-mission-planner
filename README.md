@@ -93,7 +93,8 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
   - **Linear**: a corridor along a line.
   - **Waypoint**: points clicked on the map (with "Add points"), the aircraft or camera turned toward a point of interest if wanted.
     Each point can turn the aircraft, tilt the gimbal, hover, take a photo, and (Pilot 2 drones) take a **360 pano** on
-    the wide camera, written as Pilot 2 and FlightHub 2 write it (about 50 s each, counted in the flight time). A pano
+    the wide camera or, on drones with one, the zoom camera, written as Pilot 2 and FlightHub 2 write it (about 50 s
+    each on the wide camera, 210 s on the zoom, counted in the flight time). A pano
     needs the aircraft to stop at its point: with "Fly through" or "Smooth curve" the KMZ cannot be downloaded until
     "Stop and turn" is chosen (a pano at the first or last point is fine, as the aircraft stops there anyway).
     Video is recorded from the first point to the last (Over the route), or, with that unticked, started and stopped
@@ -105,6 +106,12 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
     Add one in the point panel or with the Gimbal view's "+ Photo at this angle", aim it by dragging in the view or type
     its angles. They are written as FlightHub 2 and Pilot 2 write "Take Photo (Fixed Angle)" (`orientedShoot`), count
     as photos, show as a badge under the point, and need "Stop and turn" as a pano does.
+    On drones with a zoom camera (every Pilot 2 drone and payload but the Mavic 3M), a point can set the camera's
+    **zoom**, typed as a factor (1x is the wide camera, up to the drone's largest, hybrid zoom included: 112x for the
+    Matrice 4 series), its focal length shown beside it; the points after it keep it until one sets another, and each
+    fixed-angle photo can have its own (empty: the point's). The Gimbal view and the footprint on the map narrow to it.
+    The KMZ writes it as the apps write Camera Zoom, a 35 mm equivalent focal length; DJI's samples only show 24 mm (1x),
+    so another zoom is written from DJI's documentation and is not yet checked in flight.
   - **Slope**: a steep face (an embankment, a dam, a quarry wall) mapped square-on in level lines.
   - **Geometric**: a building or other block mapped all round in level loops, its roof too.
 - **Heights:** above the takeoff point, above sea level, or above the ground (the aircraft follows the terrain,
@@ -216,7 +223,8 @@ fork of WebODM where it was written, and runs on an unmodified WebODM 4.0.0 or l
   of the last point that does. The lines under the view name both settings, and a field lights up when it changes.
   Under the view, "Point" shows the point's own aim and a numbered button each of its fixed-angle photos: one picked is
   shown at its angle and dragging or scrolling aims it (sideways too, in every heading mode); "+ Photo at this angle"
-  adds one at the angle shown. Its ground is as fine as the 3D view's, so the lidar's buildings and trees
+  adds one at the angle shown. With a zoom set, the view shows what the zoomed camera sees, and its line names the
+  zoom. Its ground is as fine as the 3D view's, so the lidar's buildings and trees
   stand up. While it is open, the photo's footprint is outlined on the map. Drag it by its title to move it. It is a rendering of the map,
   not a camera preview: looking well down it is close; near the horizon trees are blobs and walls have no faces.
 

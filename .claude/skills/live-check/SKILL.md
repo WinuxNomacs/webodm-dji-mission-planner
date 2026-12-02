@@ -139,6 +139,11 @@ and read the page's console messages. A KMZ is uploaded with `setInputFiles` on 
   angle", aimed by a drag (it turns along the route too), "Point" back to the point's aim, a second from the panel's Add
   with its pitch typed, the marker's badge, the KMZ's `orientedShoot`s and the gimbal set back, Fly through refused, a
   photo removed, the saved points; screenshots of the pane and the panel. Deletes its route.
+- The camera zoom (Phase 35): `zoom_check.js` (beside this file; how to run it in its first lines): an M4T ALT waypoint
+  route at the pano samples' place, the Gimbal view open on point 2: 3x typed (72 mm, the view's line, the footprint
+  straight down 9 times smaller), point 3 holding it, a zoom pano and a 7x fixed-angle photo, 200x refused, the KMZ's
+  zooms and focal lengths, the saved points, and FlightHub's zoom pano sample imported; screenshots at 1x and 3x and of
+  the panel. Deletes its routes.
 - The 360 pano (Phase 32): `pano_check.js` (beside this file; how to run it in its first lines): an ALT waypoint route
   at the pano samples' (moved) place, the tick on point 2 (its marker, the summary bar and table), the KMZ's group,
   "Fly through" blocking Download with the message (KML and Save still work), the saved point, and no tick for a DJI

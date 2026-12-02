@@ -10,6 +10,7 @@
       {"cameras": ["visable", "ir"], "value": 2},
       {"cameras": ["ir"], "value": 2}
     ],
+    "zoom": {"label": "M4T zoom", "max": 112, "source": "DJI's Matrice 4 series spec page and spec sheet (enterprise.dji.com/matrice-4-series/specs, read 2026-12-02): medium tele 70 mm and tele 168 mm equivalent, the tele's digital 16x giving 112x hybrid, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "ir", "label": "M4T thermal", "focal_mm": 12.0, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512},
       {"key": "visable", "label": "M4T wide", "focal_mm": 6.7, "sensor_w_mm": 9.66, "sensor_h_mm": 7.25, "px_w": 4032, "px_h": 3024}
@@ -27,6 +28,7 @@
     "payload_sub": [
       {"cameras": ["visable"], "value": 0}
     ],
+    "zoom": {"label": "M4E zoom", "max": 112, "source": "DJI's Matrice 4 series spec page and spec sheet (enterprise.dji.com/matrice-4-series/specs, read 2026-12-02): medium tele 70 mm and tele 168 mm equivalent, the tele's digital 16x giving 112x hybrid, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "visable", "label": "M4E wide", "focal_mm": 12.3, "sensor_w_mm": 17.434630872483222, "sensor_h_mm": 13.062765100671141, "px_w": 5280, "px_h": 3956}
     ],
@@ -43,6 +45,7 @@
     "payload_sub": [
       {"cameras": ["visable"], "value": 0}
     ],
+    "zoom": {"label": "M3E tele", "max": 56, "source": "DJI's Mavic 3 Enterprise spec page and spec sheet (enterprise.dji.com/mavic-3-enterprise/specs, read 2026-12-02): tele 162 mm equivalent, digital 8x giving 56x hybrid, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "visable", "label": "M3E wide", "focal_mm": 12.29, "sensor_w_mm": 17.424, "sensor_h_mm": 13.0548, "px_w": 5280, "px_h": 3956}
     ],
@@ -61,6 +64,7 @@
       {"cameras": ["visable", "ir"], "value": 2},
       {"cameras": ["ir"], "value": 2}
     ],
+    "zoom": {"label": "M3T tele", "max": 56, "source": "DJI's Mavic 3 Enterprise spec page and spec sheet (enterprise.dji.com/mavic-3-enterprise/specs, read 2026-12-02): tele 162 mm equivalent, digital 8x giving 56x hybrid, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "ir", "label": "M3T thermal", "focal_mm": 9.1, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512},
       {"key": "visable", "label": "M3T wide", "focal_mm": 4.44, "sensor_w_mm": 6.4, "sensor_h_mm": 4.8, "px_w": 8000, "px_h": 6000}
@@ -94,6 +98,7 @@
     "payload_sub": [
       {"cameras": ["visable"], "value": 0}
     ],
+    "zoom": {"label": "M30 zoom", "max": 200, "source": "DJI's Matrice 30 spec page (enterprise.dji.com/matrice-30/specs) and its help-center FAQ (read 2026-12-02): zoom camera 21-75 mm (113-405 mm equivalent), up to 200x counted from the wide camera, 5x-16x of it optical."},
     "cameras": [
       {"key": "visable", "label": "M30 wide", "focal_mm": 4.5, "sensor_w_mm": 6.4, "sensor_h_mm": 4.8, "px_w": 4000, "px_h": 3000}
     ],
@@ -112,6 +117,7 @@
       {"cameras": ["visable", "ir"], "value": 2},
       {"cameras": ["ir"], "value": 2}
     ],
+    "zoom": {"label": "M30T zoom", "max": 200, "source": "DJI's Matrice 30 spec page (enterprise.dji.com/matrice-30/specs) and its help-center FAQ (read 2026-12-02): zoom camera 21-75 mm (113-405 mm equivalent), up to 200x counted from the wide camera, 5x-16x of it optical."},
     "cameras": [
       {"key": "ir", "label": "M30T thermal", "focal_mm": 9.1, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512},
       {"key": "visable", "label": "M30T wide", "focal_mm": 4.5, "sensor_w_mm": 6.4, "sensor_h_mm": 4.8, "px_w": 4000, "px_h": 3000}
@@ -129,6 +135,7 @@
     "payload_sub": [
       {"cameras": ["visable"], "value": 0}
     ],
+    "zoom": {"label": "M3D tele", "max": 56, "source": "DJI's Dock 2 spec page (enterprise.dji.com/dock-2/specs, read 2026-12-02): tele 162 mm equivalent, 56x hybrid, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "visable", "label": "M3D wide", "focal_mm": 12.29, "sensor_w_mm": 17.424, "sensor_h_mm": 13.0548, "px_w": 5280, "px_h": 3956}
     ],
@@ -147,6 +154,7 @@
       {"cameras": ["visable", "ir"], "value": 2},
       {"cameras": ["ir"], "value": 2}
     ],
+    "zoom": {"label": "M3TD tele", "max": 56, "source": "DJI's Dock 2 spec page (enterprise.dji.com/dock-2/specs, read 2026-12-02): tele 162 mm equivalent, 56x hybrid, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "ir", "label": "M3TD thermal", "focal_mm": 9.1, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512},
       {"key": "visable", "label": "M3TD wide", "focal_mm": 6.72, "sensor_w_mm": 9.7, "sensor_h_mm": 7.27, "px_w": 8064, "px_h": 6048}
@@ -164,6 +172,7 @@
     "payload_sub": [
       {"cameras": ["visable"], "value": 0}
     ],
+    "zoom": {"label": "M4D zoom", "max": 112, "source": "DJI's Dock 3 spec page (enterprise.dji.com/dock-3/specs, read 2026-12-02): medium tele 70 mm and tele 168 mm equivalent, 112x hybrid, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "visable", "label": "M4D wide", "focal_mm": 12.3, "sensor_w_mm": 17.434630872483222, "sensor_h_mm": 13.062765100671141, "px_w": 5280, "px_h": 3956}
     ],
@@ -182,6 +191,7 @@
       {"cameras": ["visable", "ir"], "value": 2},
       {"cameras": ["ir"], "value": 2}
     ],
+    "zoom": {"label": "M4TD zoom", "max": 112, "source": "DJI's Dock 3 spec page (enterprise.dji.com/dock-3/specs, read 2026-12-02): medium tele 70 mm and tele 168 mm equivalent, 112x hybrid, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "ir", "label": "M4TD thermal", "focal_mm": 12.0, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512},
       {"key": "visable", "label": "M4TD wide", "focal_mm": 6.7, "sensor_w_mm": 9.66, "sensor_h_mm": 7.25, "px_w": 4032, "px_h": 3024}
@@ -199,6 +209,7 @@
     "payload_sub": [
       {"cameras": ["visable"], "value": 0}
     ],
+    "zoom": {"label": "H20 zoom", "max": 200, "source": "DJI's Zenmuse H20 series spec page (enterprise.dji.com/zenmuse-h20-series/specs, read 2026-12-02): zoom camera 6.83-119.94 mm (31.7-556.2 mm equivalent), 23x hybrid optical, 200x at most, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "visable", "label": "H20 wide", "focal_mm": 4.5, "sensor_w_mm": 6.36, "sensor_h_mm": 4.767, "px_w": 4056, "px_h": 3040, "lens": "wide"}
     ],
@@ -217,6 +228,7 @@
       {"cameras": ["visable", "ir"], "value": 2},
       {"cameras": ["ir"], "value": 2}
     ],
+    "zoom": {"label": "H20T zoom", "max": 200, "source": "DJI's Zenmuse H20 series spec page (enterprise.dji.com/zenmuse-h20-series/specs, read 2026-12-02): zoom camera 6.83-119.94 mm (31.7-556.2 mm equivalent), 23x hybrid optical, 200x at most, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "ir", "label": "H20T thermal", "focal_mm": 13.5, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512, "lens": "ir"},
       {"key": "visable", "label": "H20T wide", "focal_mm": 4.5, "sensor_w_mm": 6.36, "sensor_h_mm": 4.767, "px_w": 4056, "px_h": 3040, "lens": "wide"}
@@ -236,6 +248,7 @@
       {"cameras": ["visable", "ir"], "value": 2},
       {"cameras": ["ir"], "value": 2}
     ],
+    "zoom": {"label": "H20N zoom", "max": 128, "source": "DJI's Zenmuse H20N spec page and user manual v1.4 (read 2026-12-02): zoom camera 6.8-119.9 mm (about 32.7-574.5 mm equivalent), 2x to 128x in the app; the wide camera is about 29 mm equivalent."},
     "cameras": [
       {"key": "ir", "label": "H20N thermal", "focal_mm": 12.0, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512, "lens": "ir"},
       {"key": "visable", "label": "H20N wide", "focal_mm": 4.5, "sensor_w_mm": 5.868, "sensor_h_mm": 3.301, "px_w": 1920, "px_h": 1080, "lens": "wide"}
@@ -253,6 +266,7 @@
     "payload_sub": [
       {"cameras": ["visable"], "value": 0}
     ],
+    "zoom": {"label": "H30 zoom", "max": 400, "source": "DJI's Zenmuse H30 series spec page (enterprise.dji.com/zenmuse-h30-series/specs, read 2026-12-02): zoom camera 7.1-172 mm (33.4-809.3 mm equivalent), 34x hybrid optical, 400x at most, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "visable", "label": "H30 wide", "focal_mm": 6.72, "sensor_w_mm": 9.363, "sensor_h_mm": 7.022, "px_w": 4032, "px_h": 3024, "lens": "wide"}
     ],
@@ -271,6 +285,7 @@
       {"cameras": ["visable", "ir"], "value": 2},
       {"cameras": ["ir"], "value": 2}
     ],
+    "zoom": {"label": "H30T zoom", "max": 400, "source": "DJI's Zenmuse H30 series spec page (enterprise.dji.com/zenmuse-h30-series/specs, read 2026-12-02): zoom camera 7.1-172 mm (33.4-809.3 mm equivalent), 34x hybrid optical, 400x at most, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "ir", "label": "H30T thermal", "focal_mm": 24.0, "sensor_w_mm": 15.36, "sensor_h_mm": 12.288, "px_w": 1280, "px_h": 1024, "lens": "ir"},
       {"key": "visable", "label": "H30T wide", "focal_mm": 6.72, "sensor_w_mm": 9.363, "sensor_h_mm": 7.022, "px_w": 4032, "px_h": 3024, "lens": "wide"}
@@ -288,6 +303,7 @@
     "payload_sub": [
       {"cameras": ["visable"], "value": 0}
     ],
+    "zoom": {"label": "H20 zoom", "max": 200, "source": "DJI's Zenmuse H20 series spec page (enterprise.dji.com/zenmuse-h20-series/specs, read 2026-12-02): zoom camera 6.83-119.94 mm (31.7-556.2 mm equivalent), 23x hybrid optical, 200x at most, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "visable", "label": "H20 wide", "focal_mm": 4.5, "sensor_w_mm": 6.36, "sensor_h_mm": 4.767, "px_w": 4056, "px_h": 3040, "lens": "wide"}
     ],
@@ -306,6 +322,7 @@
       {"cameras": ["visable", "ir"], "value": 2},
       {"cameras": ["ir"], "value": 2}
     ],
+    "zoom": {"label": "H20T zoom", "max": 200, "source": "DJI's Zenmuse H20 series spec page (enterprise.dji.com/zenmuse-h20-series/specs, read 2026-12-02): zoom camera 6.83-119.94 mm (31.7-556.2 mm equivalent), 23x hybrid optical, 200x at most, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "ir", "label": "H20T thermal", "focal_mm": 13.5, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512, "lens": "ir"},
       {"key": "visable", "label": "H20T wide", "focal_mm": 4.5, "sensor_w_mm": 6.36, "sensor_h_mm": 4.767, "px_w": 4056, "px_h": 3040, "lens": "wide"}
@@ -325,6 +342,7 @@
       {"cameras": ["visable", "ir"], "value": 2},
       {"cameras": ["ir"], "value": 2}
     ],
+    "zoom": {"label": "H20N zoom", "max": 128, "source": "DJI's Zenmuse H20N spec page and user manual v1.4 (read 2026-12-02): zoom camera 6.8-119.9 mm (about 32.7-574.5 mm equivalent), 2x to 128x in the app; the wide camera is about 29 mm equivalent."},
     "cameras": [
       {"key": "ir", "label": "H20N thermal", "focal_mm": 12.0, "sensor_w_mm": 7.68, "sensor_h_mm": 6.144, "px_w": 640, "px_h": 512, "lens": "ir"},
       {"key": "visable", "label": "H20N wide", "focal_mm": 4.5, "sensor_w_mm": 5.868, "sensor_h_mm": 3.301, "px_w": 1920, "px_h": 1080, "lens": "wide"}
@@ -342,6 +360,7 @@
     "payload_sub": [
       {"cameras": ["visable"], "value": 0}
     ],
+    "zoom": {"label": "H30 zoom", "max": 400, "source": "DJI's Zenmuse H30 series spec page (enterprise.dji.com/zenmuse-h30-series/specs, read 2026-12-02): zoom camera 7.1-172 mm (33.4-809.3 mm equivalent), 34x hybrid optical, 400x at most, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "visable", "label": "H30 wide", "focal_mm": 6.72, "sensor_w_mm": 9.363, "sensor_h_mm": 7.022, "px_w": 4032, "px_h": 3024, "lens": "wide"}
     ],
@@ -360,6 +379,7 @@
       {"cameras": ["visable", "ir"], "value": 2},
       {"cameras": ["ir"], "value": 2}
     ],
+    "zoom": {"label": "H30T zoom", "max": 400, "source": "DJI's Zenmuse H30 series spec page (enterprise.dji.com/zenmuse-h30-series/specs, read 2026-12-02): zoom camera 7.1-172 mm (33.4-809.3 mm equivalent), 34x hybrid optical, 400x at most, counted from the wide camera's 24 mm."},
     "cameras": [
       {"key": "ir", "label": "H30T thermal", "focal_mm": 24.0, "sensor_w_mm": 15.36, "sensor_h_mm": 12.288, "px_w": 1280, "px_h": 1024, "lens": "ir"},
       {"key": "visable", "label": "H30T wide", "focal_mm": 6.72, "sensor_w_mm": 9.363, "sensor_h_mm": 7.022, "px_w": 4032, "px_h": 3024, "lens": "wide"}

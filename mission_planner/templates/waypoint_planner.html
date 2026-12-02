@@ -41,18 +41,25 @@
                 <div class="form-group"><label for="mp-point-pitch">Gimbal pitch (&deg;)</label><div class="mp-input-button"><input type="number" step="any" class="form-control input-sm" id="mp-point-pitch" name="pitch" placeholder="unchanged"><button type="button" class="btn btn-default btn-sm mp-gimbal-toggle" title="Gimbal view: what the camera sees from the selected point (else the first) at its pitch; scroll in the view to tilt the gimbal"><i class="fa fa-video"></i></button></div></div>
                 <div class="form-group"><label for="mp-point-hover">Hover (s)</label><input type="number" step="any" class="form-control input-sm" id="mp-point-hover" name="hover" placeholder="none"></div>
             </div>
+            <div class="form-group" id="mp-point-zoom-row"{% if not drone.zoom %} hidden{% endif %}>
+                <label for="mp-point-zoom" title="The camera's zoom from this point on, after the turn and tilt: 1x is the wide camera; the points after it keep it until one sets another">Zoom (x, empty: held)</label>
+                <div class="mp-zoom-input"><input type="number" step="0.1" min="1"{% if drone.zoom %} max="{{ drone.zoom.max }}"{% endif %} class="form-control input-sm" id="mp-point-zoom" name="zoom" placeholder="unchanged"><span class="mp-zoom-mm" id="mp-point-zoom-mm"></span></div>
+            </div>
             <div class="checkbox">
                 <label><input type="checkbox" id="mp-point-photo" name="photo"> Take a photo</label>
             </div>
-            <div class="checkbox"{% if drone.app == "djifly" %} hidden{% endif %}>
-                <label title="A 360 panorama on the wide camera, after the turn and tilt (about 50 s); the aircraft must stop at the point"><input type="checkbox" id="mp-point-pano" name="pano"> 360 pano</label>
+            <div class="checkbox mp-pano-row"{% if drone.app == "djifly" %} hidden{% endif %}>
+                <label title="A 360 panorama after the turn and tilt: on the wide camera about 50 s, on the zoom camera about 210 s; the aircraft must stop at the point"><input type="checkbox" id="mp-point-pano" name="pano"> 360 pano</label>
+                <select class="form-control input-sm" id="mp-point-pano-lens" name="pano_lens" aria-label="The pano's camera"{% if not drone.zoom %} hidden{% endif %}>
+                    <option value="wide">Wide</option><option value="zoom">Zoom</option>
+                </select>
             </div>
-            <div class="form-group mp-shots" id="mp-point-shots-block"{% if drone.app == "djifly" %} hidden{% endif %}>
+            <div class="form-group mp-shots{% if drone.zoom %} mp-shots-zoom{% endif %}" id="mp-point-shots-block"{% if drone.app == "djifly" %} hidden{% endif %}>
                 <div class="mp-shots-head">
                     <label title="Photos taken at the point, each at its own heading and pitch, after the turn, tilt and pano; the aircraft turns to each and must stop at the point">Fixed-angle photos</label>
                     <button type="button" class="btn btn-default btn-xs" id="mp-point-shot-add" title="A photo at the angle the Gimbal view shows from this point; aim it there by dragging"><i class="fa fa-plus"></i> Add</button>
                 </div>
-                <div class="mp-shot-cols" id="mp-point-shots-cols" hidden><span></span><span>Heading (&deg;)</span><span>Pitch (&deg;)</span><span></span></div>
+                <div class="mp-shot-cols" id="mp-point-shots-cols" hidden><span></span><span>Heading (&deg;)</span><span>Pitch (&deg;)</span><span class="mp-shot-zoom-col" title="Empty: the point's zoom">Zoom (x)</span><span></span></div>
                 <div id="mp-point-shots"></div>
             </div>
             <div{% if drone.app == "djifly" %} hidden{% endif %}>

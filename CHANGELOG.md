@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Camera zoom at a waypoint (Pilot 2 drones with a zoom camera): a Zoom factor in the point panel, its focal length
+  beside it, held by the following points until one sets another; each fixed-angle photo can take its own. The Gimbal
+  view and the photo's footprint narrow to it. The pano gets a Wide / Zoom choice (a zoom pano adds 210 s). The zoom
+  cameras of every Pilot 2 drone and payload but the Mavic 3M are in `drones.json`, from DJI's spec pages. Missions
+  with a zoom, a zoom pano or zoomed fixed-angle photos now import. A zoom other than 1x is written from DJI's
+  documentation, not yet checked against a sample or a flight.
 - Fixed-angle photos at a waypoint (Pilot 2 drones): any number per point, each at its own heading and gimbal pitch,
   added in the point panel or with the Gimbal view's "+ Photo at this angle" and aimed by dragging in the view (its
   buttons pick the point's aim or a photo), written as FlightHub 2 and Pilot 2 write "Take Photo (Fixed Angle)". The

@@ -41,6 +41,14 @@
     // The pane's square spans the wide camera's width: its vertical field of view is the wide camera's across
     function squareFov(cams) { return cameraFov(cams.wide).h; }
 
+    // The cameras zoomed (a factor: 1x the wide camera): the wide camera's photo narrows by it, so the square narrows
+    // with it; the thermal camera keeps its own. {wide, ir, showWide, showIr, zoom}
+    function zoomCameras(cams, zoom) {
+        zoom = isNumber(zoom) && zoom > 1 ? zoom : 1;
+        var wide = cams.wide && zoom > 1 ? Object.assign({}, cams.wide, {focal_mm: cams.wide.focal_mm * zoom}) : cams.wide;
+        return Object.assign({}, cams, {wide: wide, zoom: zoom});
+    }
+
     // A camera's photo as a rectangle in the square, in fractions of its side: {x, y, w, h}, centred
     function frameRect(camera, fov) {
         var f = cameraFov(camera), t = Math.tan(fov / 2 * RAD);
@@ -179,11 +187,13 @@
     var COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
     function compass(deg) { return COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8]; }
 
-    // The pane's line under the view; shot: the fixed-angle photo shown (its index), or none
-    function viewText(index, pitch, heading, shot) {
+    // The pane's line under the view; shot: the fixed-angle photo shown (its index), or none; zoom: the camera's zoom
+    // there (shown past 1x)
+    function viewText(index, pitch, heading, shot, zoom) {
         var p = isNumber(pitch) ? "gimbal " + Math.round(pitch) + "°" : "gimbal not set (shown straight down)";
         var h = "facing " + Math.round(heading.heading) % 360 + "° " + compass(heading.heading) + (heading.set ? "" : " (a guess)");
-        return "Point " + (index + 1) + (isNumber(shot) ? ", photo " + (shot + 1) : "") + ": " + p + ", " + h;
+        var z = isNumber(zoom) && zoom > 1 ? ", zoom " + Math.round(zoom * 10) / 10 + "x" : "";
+        return "Point " + (index + 1) + (isNumber(shot) ? ", photo " + (shot + 1) : "") + ": " + p + ", " + h + z;
     }
 
     // A fixed-angle photo as the view's target: its heading and pitch, which the wheel and a drag change (target and
@@ -327,7 +337,7 @@
             function apply() {
                 frame = null;
                 if (!start || !pending) return;
-                var aim = dragAim(start, pending.x - start.x, pending.y - start.y, last ? last.fov : squareFov(opts.cameras()), SIZE);
+                var aim = dragAim(start, pending.x - start.x, pending.y - start.y, last ? last.fov : squareFov(zoomCameras(opts.cameras(), start.zoom)), SIZE);
                 pending = null;
                 if (aim.pitch !== start.shownPitch) { start.shownPitch = aim.pitch; opts.onPitch(aim.pitch, start.target, start.from); }
                 if (aim.heading !== null && aim.heading !== start.shownHeading && opts.onHeading) {
@@ -465,7 +475,7 @@
             showShots(t ? t.shots || null : null);
             if (!t) { setText(""); setMessage("Add a point to the route to see the view from it."); drawOverlay(null); showFootprint(null); return; }
             var pitch = isNumber(t.pitch.pitch) ? t.pitch.pitch : MIN_PITCH;
-            setText(viewText(t.index, t.pitch.pitch, t.heading, t.shots ? t.shots.selected : null), sourceText(t.pitch), t.turn ? turnText(t.turn) : "");
+            setText(viewText(t.index, t.pitch.pitch, t.heading, t.shots ? t.shots.selected : null, t.zoom), sourceText(t.pitch), t.turn ? turnText(t.turn) : "");
             if (!isNumber(t.asl)) {
                 setMessage("Waiting for the route's heights: the view needs the plan (and, in ASL, the takeoff point's ground height).");
                 drawOverlay(null);
@@ -473,7 +483,7 @@
                 return;
             }
             setMessage("");
-            var cams = opts.cameras(), fov = squareFov(cams);
+            var cams = zoomCameras(opts.cameras(), t.zoom), fov = squareFov(cams);
             if (loaded) {
                 if (paneMap.getPixelRatio && paneMap.getPixelRatio() !== pixelRatio()) paneMap.setPixelRatio(pixelRatio());  // the browser zoomed
                 paneMap.setVerticalFieldOfView(fov);
@@ -503,7 +513,8 @@
                 svg("rect", {x: r.x * s, y: r.y * s, width: r.w * s, height: r.h * s, "class": cls});
             }
             if (view.cams.showWide) rect(view.cams.wide, "mp-gimbal-frame");
-            if (view.cams.showIr) rect(view.cams.ir, "mp-gimbal-frame mp-gimbal-frame-ir");
+            // the thermal camera does not zoom: its frame is left out once it covers the whole zoomed view
+            if (view.cams.showIr && frameRect(view.cams.ir, view.fov).w < 1) rect(view.cams.ir, "mp-gimbal-frame mp-gimbal-frame-ir");
             var y = horizonY(view.pitch, view.fov, s);
             if (y !== null) {
                 svg("line", {x1: 0, y1: y, x2: s, y2: y, "class": "mp-gimbal-horizon"});
@@ -608,7 +619,7 @@
     }
 
     var api = {createGimbalView: createGimbalView, mapPitch: mapPitch, cameraFov: cameraFov, viewCameras: viewCameras,
-               squareFov: squareFov, frameRect: frameRect, headingAt: headingAt, turnAt: turnAt, dragAim: dragAim, shotTarget: shotTarget, shotAim: shotAim, turnText: turnText, pitchAt: pitchAt, wheelSteps: wheelSteps,
+               squareFov: squareFov, zoomCameras: zoomCameras, frameRect: frameRect, headingAt: headingAt, turnAt: turnAt, dragAim: dragAim, shotTarget: shotTarget, shotAim: shotAim, turnText: turnText, pitchAt: pitchAt, wheelSteps: wheelSteps,
                stepPitch: stepPitch, horizonY: horizonY, footprint: footprint, compass: compass, viewText: viewText, sourceText: sourceText,
                dialPoint: dialPoint, MIN_PITCH: MIN_PITCH, MAX_PITCH: MAX_PITCH, SIZE: SIZE, FOOTPRINT: FOOTPRINT};
     root.MissionPlannerGimbalView = api;

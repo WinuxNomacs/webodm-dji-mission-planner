@@ -450,6 +450,31 @@
     }
     var DRONES = readDrones();
 
+    // The model's zoom camera ({label, max: the largest zoom factor, lens}), or null for none (DJI Fly drones, and
+    // drones without one)
+    function zoomOf(model) { var d = DRONES[model]; return (d && d.zoom) || null; }
+
+    // The wide camera's focal length as the apps write it: the 35 mm equivalent, whole millimetres (24 for the M4T;
+    // missions/waypoints.wide_focal_length); a zoom factor times it is the focal length the mission writes
+    var FILM_DIAGONAL_MM = 43.267;
+    function wideFocalLength(model) {
+        var c = (DRONES[model] || DRONES.m4t).cameras.filter(function (cam) { return cam.key === "visable"; })[0];
+        return Math.round(c.focal_mm * FILM_DIAGONAL_MM / Math.sqrt(c.sensor_w_mm * c.sensor_w_mm + c.sensor_h_mm * c.sensor_h_mm));
+    }
+    // "72 mm" for 3x on an M4T (to 0.1 mm, as the mission writes it)
+    function zoomFocalText(zoom, model) { return roundTo(zoom * wideFocalLength(model), 1) + " mm"; }
+    // "3x", "2.5x"
+    function zoomText(zoom) { return roundTo(zoom, 1) + "x"; }
+
+    // The zoom the camera holds at point i: the last one set at or before it (null before the first: as it is;
+    // missions/waypoints.held_zoom)
+    function heldZoom(points, i) {
+        for (var j = Math.min(i, points.length - 1); j >= 0; j--) {
+            if (points[j].zoom !== null && points[j].zoom !== undefined) return points[j].zoom;
+        }
+        return null;
+    }
+
     // {model: {camera: f(camera)}} of every aircraft's cameras
     function byCamera(f) {
         var out = {};
@@ -509,6 +534,8 @@
     var MIN_HEIGHT = 2, MAX_HEIGHT = 1500, MIN_ASL = -1000, MAX_ASL = 10000;
     // MAX_SHOTS: the most fixed-angle photos a point takes (missions/waypoints.MAX_SHOTS: the planner's own limit)
     var MIN_PITCH = -90, MAX_PITCH = 35, MAX_HOVER = 900, MAX_SHOTS = 50;
+    // MIN_ZOOM: 1x, the wide camera (the largest is the drone's zoom camera's, drones.json)
+    var MIN_ZOOM = 1;
 
     // The message for a height that is out of the height mode's range, or null
     function heightError(n, heightMode, label) {
@@ -579,20 +606,35 @@
         return {ok: Object.keys(errors).length === 0, errors: errors, values: values};
     }
 
-    // Checks the settings of one point ({height, heading, pitch, hover: text, photo, pano, video, shots: [{heading,
-    // pitch} as text]}); blank height, heading and pitch mean the route's (null), a blank hover none, a blank video
-    // none (else "start" or "stop"); a fixed-angle photo needs both its angles. Headings are kept between -180 and 180
-    // degrees.
-    function parsePointForm(form, heightMode) {
-        var errors = {}, values = {photo: toBool(form.photo), pano: toBool(form.pano),
+    // The zoom typed in a field: {zoom} (null for blank: the one held) or {error}; maxZoom the drone's largest (null:
+    // it has no zoom camera, and a zoom is refused)
+    function parseZoom(text, maxZoom, what) {
+        if (blank(text)) return {zoom: null};
+        var zoom = toNumber(String(text).replace(/x\s*$/i, ""));
+        if (!maxZoom) return {error: "This aircraft has no zoom camera: clear the zoom of " + what};
+        if (isNaN(zoom) || zoom < MIN_ZOOM || zoom > maxZoom) return {error: "The zoom of " + what + " must be between " + MIN_ZOOM + "x and " + maxZoom + "x"};
+        return {zoom: roundTo(zoom, 1)};
+    }
+
+    // Checks the settings of one point ({height, heading, pitch, hover, zoom: text, photo, pano, pano_lens, video,
+    // shots: [{heading, pitch, zoom} as text]}); blank height, heading and pitch mean the route's (null), a blank zoom
+    // the one held, a blank hover none, a blank video none (else "start" or "stop"); a fixed-angle photo needs both its
+    // angles, and its blank zoom is the point's. Headings are kept between -180 and 180 degrees. maxZoom: the drone's
+    // largest zoom (null without a zoom camera).
+    function parsePointForm(form, heightMode, maxZoom) {
+        var errors = {}, values = {photo: toBool(form.photo), pano: toBool(form.pano), pano_lens: form.pano_lens === "zoom" ? "zoom" : "wide",
                                    video: form.video === "start" || form.video === "stop" ? form.video : null, shots: []};
         (form.shots || []).forEach(function (shot, k) {
             if (errors.shots) return;
-            var heading = toNumber(shot.heading), pitch = toNumber(shot.pitch);
+            var heading = toNumber(shot.heading), pitch = toNumber(shot.pitch), zoom = parseZoom(shot.zoom, maxZoom, "fixed-angle photo " + (k + 1));
             if (blank(shot.heading) || isNaN(heading)) errors.shots = "The heading of fixed-angle photo " + (k + 1) + " must be a number of degrees";
             else if (blank(shot.pitch) || isNaN(pitch) || pitch < MIN_PITCH || pitch > MAX_PITCH) errors.shots = "The pitch of fixed-angle photo " + (k + 1) + " must be between " + MIN_PITCH + " and " + MAX_PITCH + " degrees";
-            else values.shots.push({heading: signedDegrees(heading), pitch: pitch});
+            else if (zoom.error) errors.shots = zoom.error;
+            else values.shots.push({heading: signedDegrees(heading), pitch: pitch, zoom: zoom.zoom});
         });
+        var zoom = parseZoom(form.zoom, maxZoom, "the point");
+        if (zoom.error) errors.zoom = zoom.error; else values.zoom = zoom.zoom;
+        if (values.pano && values.pano_lens === "zoom" && !maxZoom) errors.pano = "This aircraft has no zoom camera: take the pano with the wide camera";
         if (!errors.shots && values.shots.length > MAX_SHOTS) errors.shots = "A point takes at most " + MAX_SHOTS + " fixed-angle photos";
         if (blank(form.height)) values.height = null;
         else {
@@ -628,7 +670,7 @@
         return null;
     }
 
-    function newPoint(lat, lon) { return {lat: lat, lon: lon, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null, pano: false, video: null, shots: []}; }
+    function newPoint(lat, lon) { return {lat: lat, lon: lon, height: null, heading: null, pitch: null, photo: false, hover: 0, ground: null, pano: false, video: null, shots: [], zoom: null, pano_lens: "wide"}; }
 
     // The legs a video is recorded on ([[start index, stop index]]: the route-wide video from the first point to the
     // last; else between each point's Start and Stop, one never stopped running to the last point) and the first error
@@ -739,7 +781,8 @@
             points: points.map(function (p) {
                 return {lat: p.lat, lon: p.lon, height: p.height === undefined ? null : p.height, heading: towardPoi || p.heading === undefined ? null : p.heading,
                         pitch: p.pitch === undefined ? null : p.pitch, photo: !!p.photo, hover: p.hover || 0, ground: p.ground === undefined ? null : p.ground, pano: !!p.pano, video: p.video || null,
-                        shots: (p.shots || []).map(function (shot) { return {heading: shot.heading, pitch: shot.pitch}; })};
+                        zoom: p.zoom === undefined ? null : p.zoom, pano_lens: p.pano_lens === "zoom" ? "zoom" : "wide",
+                        shots: (p.shots || []).map(function (shot) { return {heading: shot.heading, pitch: shot.pitch, zoom: shot.zoom === undefined ? null : shot.zoom}; })};
             }),
             height: v.height, height_mode: v.height_mode, speed: v.speed, gimbal_pitch: v.gimbal_pitch, heading_mode: v.heading_mode,
             turn_mode: v.turn_mode, takeoff_mode: v.takeoff_mode, finish_action: v.finish_action, exit_on_rc_lost: v.exit_on_rc_lost,
@@ -1462,7 +1505,7 @@
                photonLanguage: photonLanguage, photonUrl: photonUrl, photonSuggestions: photonSuggestions, suggestPlaces: suggestPlaces, showSuggestion: showSuggestion,
                metersToFeet: metersToFeet, feetToMeters: feetToMeters, mpsToMph: mpsToMph, mphToMps: mphToMps,
                WAYPOINT_DEFAULTS: WAYPOINT_DEFAULTS, parseWaypointForm: parseWaypointForm, parsePointForm: parsePointForm, pointsError: pointsError,
-               newPoint: newPoint, stopError: stopError, MAX_SHOTS: MAX_SHOTS, videoSegments: videoSegments, addPoint: addPoint, insertAfter: insertAfter, deletePoint: deletePoint, movePoint: movePoint, updatePoint: updatePoint,
+               newPoint: newPoint, stopError: stopError, MAX_SHOTS: MAX_SHOTS, MIN_ZOOM: MIN_ZOOM, zoomOf: zoomOf, wideFocalLength: wideFocalLength, zoomFocalText: zoomFocalText, zoomText: zoomText, heldZoom: heldZoom, parseZoom: parseZoom, videoSegments: videoSegments, addPoint: addPoint, insertAfter: insertAfter, deletePoint: deletePoint, movePoint: movePoint, updatePoint: updatePoint,
                missingGrounds: missingGrounds, pointsBounds: pointsBounds, pointsCenter: pointsCenter, waypointRequestBody: waypointRequestBody, waypointSummaryRows: waypointSummaryRows,
                SHAPE_DEFAULTS: SHAPE_DEFAULTS, parseShapeForm: parseShapeForm, poiShapePoints: poiShapePoints, subjectRing: subjectRing, outlineCenter: outlineCenter,
                shiftOutline: shiftOutline, poiPitch: poiPitch, poiPhotoSpacing: poiPhotoSpacing,
